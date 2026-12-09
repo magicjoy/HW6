@@ -1,0 +1,38 @@
+"""Curated representative recipes; attributes are not nutritional measurements."""
+from .rules import Menu
+
+MENUS = [
+    Menu("bibimbap", "비빔밥", "rice", "mixed", "beef", True, False, "🥗", "여러 채소를 곁들인 한 그릇"),
+    Menu("kimbap", "김밥", "rice", "rolled", "egg", True, True, "🍙", "채소와 달걀을 넣은 기본 김밥"),
+    Menu("rice-porridge", "야채죽", "rice", "soup", "none", True, True, "🥣", "따뜻하고 부드러운 한 그릇"),
+    Menu("chicken-porridge", "닭죽", "rice", "soup", "chicken", False, True, "🥣", "닭고기를 넣고 끓인 죽"),
+    Menu("egg-sandwich", "에그 샌드위치", "bread", "raw", "egg", True, True, "🥪", "달걀과 채소를 담은 샌드위치"),
+    Menu("toast", "계란 토스트", "bread", "grilled", "egg", True, True, "🍞", "양배추와 달걀을 넣은 토스트"),
+    Menu("yogurt", "요거트 과일볼", "none", "raw", "dairy", False, True, "🫐", "플레인 요거트와 과일, 그래놀라"),
+    Menu("salad", "닭가슴살 샐러드", "none", "raw", "chicken", True, True, "🥗", "채소와 닭가슴살 중심의 한 접시"),
+    Menu("poke", "연어 포케", "rice", "raw", "fish", True, False, "🥑", "밥 위에 연어와 채소를 담은 포케"),
+    Menu("bulgogi", "불고기 덮밥", "rice", "grilled", "beef", True, False, "🍱", "불고기와 양파를 올린 덮밥"),
+    Menu("jeyuk", "제육덮밥", "rice", "stirfried", "pork", True, False, "🍛", "돼지고기와 채소를 볶은 덮밥"),
+    Menu("curry", "카레라이스", "rice", "stew", "pork", True, False, "🍛", "감자와 당근을 넣은 카레"),
+    Menu("kimchi-stew", "김치찌개", "rice", "stew", "pork", True, False, "🍲", "돼지고기 김치찌개와 밥"),
+    Menu("soy-stew", "된장찌개", "rice", "stew", "tofu", True, False, "🍲", "두부와 채소 된장찌개, 밥"),
+    Menu("tofu-stew", "순두부찌개", "rice", "stew", "tofu", True, False, "🍲", "순두부와 채소를 넣은 찌개"),
+    Menu("gukbap", "돼지국밥", "rice", "soup", "pork", False, False, "🍜", "돼지고기 국물과 밥"),
+    Menu("beef-soup", "설렁탕", "rice", "soup", "beef", False, True, "🥣", "소고기 국물과 밥"),
+    Menu("fish", "고등어구이 정식", "rice", "grilled", "fish", True, False, "🐟", "구운 생선과 채소 반찬, 밥"),
+    Menu("chicken", "프라이드 치킨", "none", "fried", "chicken", False, False, "🍗", "바삭하게 튀긴 기본 치킨"),
+    Menu("tonkatsu", "돈가스 정식", "rice", "fried", "pork", True, False, "🍱", "돈가스와 양배추, 밥"),
+    Menu("jajang", "짜장면", "noodle", "stirfried", "pork", True, False, "🍜", "춘장 소스와 양파를 곁들인 면"),
+    Menu("jjamppong", "짬뽕", "noodle", "soup", "seafood", True, False, "🍜", "해물과 채소가 들어간 국물 면"),
+    Menu("noodle", "잔치국수", "noodle", "soup", "egg", False, True, "🍜", "따뜻한 국물에 달걀 고명"),
+    Menu("pho", "소고기 쌀국수", "noodle", "soup", "beef", True, False, "🍜", "숙주와 소고기를 넣은 쌀국수"),
+    Menu("pasta", "토마토 파스타", "noodle", "stirfried", "none", True, False, "🍝", "토마토와 채소 소스 파스타"),
+    Menu("udon", "우동", "noodle", "soup", "fish", False, False, "🍜", "어묵을 곁들인 따뜻한 우동"),
+    Menu("burger", "불고기 버거", "bread", "grilled", "beef", True, False, "🍔", "소고기 패티와 채소가 든 버거"),
+    Menu("pizza", "채소 피자", "bread", "baked", "dairy", True, False, "🍕", "치즈와 채소 토핑의 피자"),
+    Menu("shabu", "샤브샤브", "none", "soup", "beef", True, False, "🥘", "채소와 소고기를 익혀 먹는 요리"),
+    Menu("boiled-pork", "보쌈", "none", "steam", "pork", True, False, "🥬", "삶은 돼지고기와 쌈 채소"),
+    Menu("sushi", "모둠 초밥", "rice", "raw", "fish", False, False, "🍣", "생선과 밥으로 구성한 초밥"),
+    Menu("omelet", "오므라이스", "rice", "stirfried", "egg", True, True, "🍳", "채소 볶음밥을 달걀로 감싼 메뉴"),
+]
+BY_ID = {m.id: m for m in MENUS}

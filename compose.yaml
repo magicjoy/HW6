@@ -1,0 +1,27 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-local}
+    image: ${IMAGE:-hw6-meals:local}
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    environment:
+      FACTCHAT_API_KEY: ${FACTCHAT_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_HOURLY_BUDGET: ${LLM_HOURLY_BUDGET:-30}
+      SECRET_KEY: ${SECRET_KEY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+    volumes:
+      - meal-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  meal-data:

@@ -1,0 +1,40 @@
+# Windows PC Docker 자동 배포
+
+사용자가 이 PC의 Docker Desktop을 배포 대상으로 선택하고, 공개 저장소 magicjoy/HW6의
+배포 전용 self-hosted runner 등록을 명시적으로 승인했습니다. Windows 서비스는 설치하지 않습니다.
+
+## 구조
+- 테스트: GitHub-hosted ubuntu-latest / windows-latest에서 오프라인 pytest.
+- 빌드: 모든 테스트 통과 후 GitHub-hosted runner가 GHCR에 SHA 태그 이미지를 업로드.
+- 배포: main push에서만 이 PC의 hw6-deploy 라벨 runner가 이미지 pull 및 컨테이너 교체.
+- 기능 브랜치와 PR에서는 PC 배포 job이 실행되지 않습니다. 외부 PR의 워크플로 변경은 승인 전에 검토해야 합니다.
+
+## 실행 조건
+1. 이 PC와 Docker Desktop Linux 엔진을 켭니다.
+2. 프로젝트 루트에서 `.\.runner\run.cmd`를 실행합니다. 이 프로세스를 종료하면 runner는 offline입니다.
+3. 프로젝트 루트 .env에 실제 API 키를 넣습니다. 키는 GitHub에도 이미지에도 올리지 않습니다.
+4. main에 PR을 merge commit으로 병합하면 test → build → deploy가 실행됩니다.
+
+기본 runtime 파일은 C:\Users\user\Desktop\HW6\.env입니다. 다른 경로이면 저장소 Actions
+Variable `RUNTIME_ENV_FILE`을 지정합니다. 데이터는 Docker 볼륨 `hw6-meal-data`에 저장합니다.
+Python 직접 실행용 data 폴더와 Docker 볼륨은 별개입니다. 두 앱은 8000 포트를 동시에 사용할 수 없습니다.
+
+## 서비스
+앱 주소는 http://127.0.0.1:8000 입니다. 로컬 접속 전용이며 인터넷에 공개하지 않습니다.
+`docker logs --tail 30 hw6-meals`, `docker stop hw6-meals`, `docker start hw6-meals`로 관리합니다.
+컨테이너 삭제 후 재생성해도 볼륨을 지우지 않으면 기록과 식별 키는 유지됩니다.
+
+## 상태 확인과 복구
+배포 job은 /health의 status=ok와 새 커밋 version을 확인합니다. 실패 시 기존 컨테이너를
+다시 시작합니다. stop·rename·run·health 각각의 실패에 대해 단계별 복구를 테스트했습니다.
+초기 배포 실패는 이전 버전이 없으므로 실패를 보고합니다. 검증된 신버전의 백업 컨테이너 정리만
+실패했을 때는 정상 신버전을 제거하지 않습니다.
+
+## 제출용 시연
+1. 정상 배포·버전·저장 데이터를 확인합니다.
+2. main의 시연용 테스트 assertion을 의도적으로 실패시켜 test 실패 및 build/deploy skipped를 캡처합니다.
+3. 기존 서비스가 이전 버전으로 계속 실행됨을 확인합니다.
+4. 시연 커밋을 revert하고 다시 test/build/deploy 성공과 새 version을 확인합니다.
+5. 식사·제외 데이터가 유지되는지 확인합니다. 깨진 테스트를 최종 상태로 남기지 않습니다.
+
+scripts/deploy.sh는 Linux SSH 호스트용 대안으로 보존하며 현재 PC 배포에는 사용하지 않습니다.
