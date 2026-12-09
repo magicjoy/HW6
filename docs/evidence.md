@@ -1,0 +1,38 @@
+# 실제 실행한 검증 기록
+
+검증일: 2026-12-09, Asia/Seoul. 아래 결과를 GitHub 원격 실행 결과와 혼동하지 않습니다.
+
+## TDD
+| 대상 | RED | GREEN |
+|---|---|---|
+| 제외 목록·당일 반복 방지 | 3 failed, 1 passed; 829b060 | 4 passed; e3694fe |
+| 다양성 점수·시간 순서 | 5 failed, 7 passed; 65831c3 | 12 passed; 7e06c81 |
+| LLM 계약·재시도·fallback | 13 failed, 1 passed (LLM tests); f5cb8ad | 전체 26 passed; 02536d0 |
+| 기록·제외 저장·사용자 분리·API | 18 failed (web tests); feec43b | 전체 44 passed; d2cc95c |
+| 리뷰의 앱 오류 재현 | 8 failed, 44 passed; ba7caeb | 52 passed; abfb2d1 |
+| 배포 rename 실패 복구 | 1 failed, 3 passed (deploy tests); f7a5710 | 전체 56 passed; 74b993b |
+
+프로젝트 `.venv`에 requirements-dev.txt를 설치하고 전체 테스트 실행: **56 passed**.
+서브프로세스가 필요한 Git Bash 테스트는 Windows 샌드박스 밖 로컬 권한으로 실행했습니다.
+네트워크 테스트는 자동 fixture에서 소켓 연결을 금지합니다.
+
+## 실제 브라우저
+- 추천 메뉴 카드와 아침·점심·저녁 선택 확인.
+- 점심 설렁탕 ‘먹었어요’ 기록 후 저녁 추천의 채소 포함 +14점 반영 확인.
+- 비빔밥 배달 불가 제외 → 후보 감소·제외 목록 표시 → 해제 확인.
+- 직접 메뉴 검색에서 ‘샐러드’ 검색·저녁 기록 저장 확인.
+- 식사 기록 화면에 날짜·끼니별 기록 표시 확인.
+- 리뷰 수정 후 기존 점심 기록을 아침으로 이동: 아침에만 남고 점심은 비어 있음을 실제 UI에서 확인.
+
+## Docker
+- `docker build --build-arg APP_VERSION=review-check -t hw6-meals:review .` 성공.
+- 읽기 전용 파일시스템·비 root 사용자·전용 볼륨으로 컨테이너 실행, health healthy 확인.
+- 식사 1개·제외 메뉴 1개 저장 후 컨테이너 삭제·재생성, 동일 쿠키로 데이터 유지 확인.
+- `/health`: status=ok, version=review-check. 후보에서 먹은/제외 메뉴가 빠지는지 HTTP로 확인.
+- `docker compose config --quiet`, `bash -n scripts/deploy.sh` 통과.
+
+## 아직 실행하지 않은 것
+- 실제 ChatKHU 호출: 사용자의 요청에 따라 Base URL·모델 설정을 나중으로 미룸.
+- GitHub 푸시·PR·Actions: 쓰기 인증 연결 대기. 조회는 가능, push 인증 실패 확인.
+- 원격 호스팅과 SSH 배포: 배포 대상 미선정.
+- 원격 배포 차단/성공 캡처와 원격 롤백 확인.
