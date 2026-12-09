@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 data/
+data-preview/
 tmp/
 .venv/
 __pycache__/

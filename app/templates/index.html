@@ -27,6 +27,7 @@
           오늘의 추천
         </button>
         <button class="nav-button" data-view="history">식사 기록</button>
+        <button class="nav-button" data-view="catalog">전체 메뉴</button>
         <button class="nav-button" data-view="excluded">
           제외한 메뉴 <span id="excluded-count" class="tiny-count">0</span>
         </button>
@@ -166,6 +167,45 @@
             placeholder="제외한 메뉴 이름으로 찾기"
         /></label>
         <div id="excluded-list" class="list-panel"></div>
+      </section>
+      <section id="view-catalog" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">MORE CHOICES, YOUR WAY</p>
+            <h2>추천 가능한 전체 메뉴</h2>
+            <p class="muted" id="catalog-count"></p>
+          </div>
+        </div>
+        <div class="catalog-add-panel">
+          <h3>좋아하는 메뉴가 목록에 없나요?</h3>
+          <p class="muted">메뉴 이름을 입력하면 AI가 실제 식사 메뉴인지 확인하고 추천 목록에 더해요.</p>
+          <form id="menu-add-form" class="menu-add-form">
+            <label for="new-menu-name">새 메뉴 이름</label>
+            <div class="menu-add-row">
+              <input id="new-menu-name" type="text" maxlength="60" required placeholder="예: 새우 볶음밥, 떡국" autocomplete="off" />
+              <button class="button dark" type="submit">AI 확인 후 추가</button>
+            </div>
+          </form>
+          <p class="small-note">같은 이름과 이전에 거절된 이름은 AI 호출 없이 걸러요. 새 메뉴는 이 브라우저에서 기억해요.</p>
+          <p id="menu-add-status" class="muted" role="status" aria-live="polite"></p>
+        </div>
+        <div class="catalog-sharing">
+          <div>
+            <h3>내 메뉴 목록을 다른 브라우저에도</h3>
+            <p class="muted">추가한 메뉴 이름만 JSON으로 공유해요. 가져올 때도 새 이름마다 AI로 확인하며, 기존 메뉴는 건너뛰어요.</p>
+          </div>
+          <div class="catalog-actions">
+            <a class="button secondary" href="/api/menus/export" download="my-menus.json">내 메뉴 JSON 내보내기</a>
+            <button class="button secondary" id="import-menus" type="button">JSON 가져오기</button>
+            <input type="file" id="menu-import-file" accept=".json,application/json" hidden aria-label="가져올 메뉴 JSON 파일" />
+          </div>
+        </div>
+        <div class="catalog-cleanup">
+          <p id="catalog-progress" class="muted"></p>
+          <button class="text-button" id="cleanup-menus" type="button" hidden>대기 중인 중복 정리 다시 시도</button>
+        </div>
+        <label class="search-box">전체 메뉴 검색<input type="search" id="catalog-search" placeholder="메뉴 이름으로 찾기" /></label>
+        <div id="catalog-list" class="catalog-grid"></div>
       </section>
       <details class="service-details">
         <summary>추천 방식과 서비스 상태</summary>
