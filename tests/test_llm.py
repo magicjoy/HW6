@@ -23,7 +23,8 @@ class Fake:
 
 
 def valid(ids=("2", "0", "1")):
-    return json.dumps({"recommendations": [{"menu_id": i, "reason": "앞선 식사와 다른 조합이에요."} for i in ids]})
+    return json.dumps({"recommendations": [{"menu_id": i, "score": 95 - n*7,
+                       "reason": "앞선 식사와 다른 조합이에요."} for n, i in enumerate(ids)]})
 
 
 def test_missing_configuration_never_calls_transport_and_falls_back():
@@ -34,12 +35,52 @@ def test_missing_configuration_never_calls_transport_and_falls_back():
     assert fake.calls == []
 
 
-def test_valid_response_uses_allowed_ids_and_trusted_scores():
+def test_valid_response_uses_allowed_ids_and_validated_ai_scores():
     fake = Fake(valid())
     result = recommend(CANDIDATES, {"slot": "lunch"}, CONFIG, fake)
     assert result["mode"] == "llm"
     assert [i["menu_id"] for i in result["items"]] == ["2", "0", "1"]
     assert result["metrics"]["calls"] == 1
+    assert [i["score"] for i in result["items"]] == [95, 88, 81]
+    assert all(i["score_source"] == "llm" for i in result["items"])
+
+
+@pytest.mark.parametrize("score", [-1, 101, 50.5, "85", True, None])
+def test_invalid_ai_scores_fall_back_to_real_rule_scores(score):
+    value = json.loads(valid())
+    value["recommendations"][0]["score"] = score
+    result = recommend(CANDIDATES, {}, CONFIG, Fake(json.dumps(value)))
+    assert result["mode"] == "fallback"
+    assert [i["score"] for i in result["items"]] == [50, 49, 48]
+    assert all(i["score_source"] == "rules" for i in result["items"])
+    assert result["metrics"]["discarded"] == 1
+
+
+def test_missing_ai_score_never_silently_uses_rule_score_in_ai_mode():
+    value = json.loads(valid())
+    del value["recommendations"][0]["score"]
+    result = recommend(CANDIDATES, {}, CONFIG, Fake(json.dumps(value)))
+    assert result["mode"] == "fallback"
+    assert all(i["score_source"] == "rules" for i in result["items"])
+
+
+def test_ai_prompt_gets_attributes_without_hardcoded_score_anchors():
+    fake = Fake(valid())
+    recommend(CANDIDATES, {"slot": "lunch"}, CONFIG, fake)
+    payload = fake.calls[0][0][1]
+    prompt = json.loads(payload["input"][1]["content"])
+    for candidate in prompt["candidates"]:
+        assert "score" not in candidate and "rules" not in candidate
+        assert candidate["attributes"]["protein"] == "egg"
+    assert "0~100" in payload["input"][0]["content"]
+
+
+def test_recommendations_are_ordered_by_validated_ai_score():
+    value = json.loads(valid())
+    for row, score in zip(value["recommendations"], [30, 92, 68]):
+        row["score"] = score
+    result = recommend(CANDIDATES, {}, CONFIG, Fake(json.dumps(value)))
+    assert [i["score"] for i in result["items"]] == [92, 68, 30]
 
 
 def test_non_json_retries_exactly_once_then_succeeds():

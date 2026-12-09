@@ -170,7 +170,7 @@ def test_global_llm_budget_survives_restart_and_new_browser(app):
     def fake(config, payload, timeout):
         calls.append(1)
         prompt = json.loads(payload["input"][1]["content"])
-        return json.dumps({"recommendations": [{"menu_id": c["menu_id"], "reason": "다른 조합"} for c in prompt["candidates"][:3]]})
+        return json.dumps({"recommendations": [{"menu_id": c["menu_id"], "score": 87, "reason": "다른 조합"} for c in prompt["candidates"][:3]]})
     app.config.update(LLM_ENABLED=True, LLM_HOURLY_BUDGET=1, LLM_TRANSPORT=fake,
                       LLM_CONFIG=__import__("app.llm", fromlist=["LLMConfig"]).LLMConfig("fake", "https://example.invalid/v1", "model"))
     a = app.test_client()
@@ -192,7 +192,7 @@ def test_local_dotenv_enables_llm_without_exporting_environment(tmp_path, monkey
     def fake(config, payload, timeout):
         seen.append(config)
         prompt = json.loads(payload["input"][1]["content"])
-        return json.dumps({"recommendations":[{"menu_id":c["menu_id"],"reason":"다른 조합"} for c in prompt["candidates"][:3]]})
+        return json.dumps({"recommendations":[{"menu_id":c["menu_id"],"score":87,"reason":"다른 조합"} for c in prompt["candidates"][:3]]})
     app = create_app({"TESTING":True,"DATA_DIR":str(tmp_path/"db"),"ENV_FILE":str(envfile),
                       "SECRET_KEY":"test-only", "LLM_TRANSPORT":fake})
     c = app.test_client()
@@ -223,3 +223,55 @@ def test_dotenv_settings_override_stale_shell_and_key_never_reaches_browser(tmp_
     assert seen[0].api_key=="fake-file-key" and seen[0].model=="file-model"
     assert "fake-shell-key" not in r.get_data(as_text=True)
     assert "fake-file-key" not in r.get_data(as_text=True)
+
+
+def test_api_displays_ai_score_instead_of_overwriting_with_rule_baseline(app):
+    import json
+    from app.llm import LLMConfig
+    app.config.update(LLM_ENABLED=True, LLM_CONFIG=LLMConfig("fake", "https://example.invalid/v1", "model"))
+    seen = []
+    def fake(config, payload, timeout):
+        prompt = json.loads(payload["input"][1]["content"])
+        seen.append(prompt)
+        return json.dumps({"recommendations": [{"menu_id": row["menu_id"], "score": score,
+                            "reason": "앞선 식사와 조리법과 재료가 달라요"}
+                           for row, score in zip(prompt["candidates"], [91, 84, 76])]})
+    app.config["LLM_TRANSPORT"] = fake
+    c = app.test_client()
+    meal(c, "toast", "breakfast")
+    send_day = {"date": DAY, "slot": "lunch"}
+    result = mutate(c, "POST", "/api/recommendations", send_day).json
+    assert result["mode"] == "llm"
+    assert [i["score"] for i in result["items"]] == [91, 84, 76]
+    assert all(i["score_source"] == "llm" for i in result["items"])
+    assert all("기본 50점" not in " ".join(i["rules"]) for i in result["items"])
+    history = seen[0]["context"]["meal_history"]
+    assert history[0]["name"] == "계란 토스트"
+    assert history[0]["attributes"]["protein"] == "egg"
+
+
+def test_ai_scoring_history_includes_recent_days_but_not_later_slots_or_other_browser(app):
+    import json
+    from app.llm import LLMConfig
+    app.config.update(LLM_ENABLED=True, LLM_CONFIG=LLMConfig("fake", "https://example.invalid/v1", "model"))
+    seen = []
+    def fake(config, payload, timeout):
+        p = json.loads(payload["input"][1]["content"])
+        seen.append(p["context"]["meal_history"])
+        return json.dumps({"recommendations":[{"menu_id":m["menu_id"],"score":82,"reason":"다른 조합"} for m in p["candidates"][:3]]})
+    app.config["LLM_TRANSPORT"] = fake
+    a, b = app.test_client(), app.test_client()
+    mutate(a, "POST", "/api/meals", {"date":"2026-12-08", "slot":"dinner", "menu_id":"pho"})
+    meal(a, "toast", "breakfast")
+    meal(a, "burger", "dinner")
+    meal(b, "pizza", "breakfast")
+    assert mutate(a, "POST", "/api/recommendations", {"date":DAY,"slot":"lunch"}).json["mode"] == "llm"
+    assert {m["name"] for m in seen[0]} == {"소고기 쌀국수", "계란 토스트"}
+
+
+def test_api_rule_score_and_source_are_preserved_when_ai_fails(app):
+    c = app.test_client()
+    result = mutate(c, "POST", "/api/recommendations", {"date":DAY,"slot":"breakfast"}).json
+    assert result["mode"] == "fallback"
+    assert all(i["score_source"] == "rules" for i in result["items"])
+    assert all(i["score"] == 62 for i in result["items"])
