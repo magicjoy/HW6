@@ -8,6 +8,7 @@
 - 빌드: 모든 테스트 통과 후 GitHub-hosted runner가 GHCR에 SHA 태그 이미지를 업로드.
 - 배포: main push에서만 이 PC의 hw6-deploy 라벨 runner가 이미지 pull 및 컨테이너 교체.
 - 기능 브랜치와 PR에서는 PC 배포 job이 실행되지 않습니다. 외부 PR의 워크플로 변경은 승인 전에 검토해야 합니다.
+- Windows 배포 셸에는 프로세스 한정 RemoteSigned를 적용합니다. 시스템·사용자 실행 정책은 변경하지 않습니다.
 
 ## 실행 조건
 1. 이 PC와 Docker Desktop Linux 엔진을 켭니다.
