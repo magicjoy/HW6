@@ -84,7 +84,7 @@ LLM은 점수 기반 상위 9개 후보 안에서 최대 3개를 선택합니다
 저장소: [magicjoy/HW6](https://github.com/magicjoy/HW6)
 
 기능 브랜치·PR에서 오프라인 테스트를 실행합니다. main에서는 테스트 통과 후
-GHCR에 커밋 SHA 태그로 이미지를 올립니다. 테스트는 GitHub-hosted Ubuntu·Windows에서 실행하고,
+커밋 SHA 태그로 Docker 이미지를 빌드하고 Actions 아티팩트로 전달합니다. 테스트는 GitHub-hosted Ubuntu·Windows에서 실행하고,
 main의 배포 작업만 Windows PC의 저장소 전용 self-hosted runner에서 실행합니다.
 `test` 실패 시 `build`·`deploy`는 실행되지 않습니다. 배포 상태와 커밋은 `/health`로 확인합니다.
 새 컨테이너의 상태·버전 검증에 실패하면 이전 컨테이너를 다시 시작합니다.
@@ -100,3 +100,6 @@ PC와 Docker Desktop, 배포 runner가 켜져 있어야 자동 배포됩니다. 
 `test:` 다음 대응 `feat:`/`fix:` 커밋이 오도록 기록했습니다. PR은 **Create a merge commit**으로
 병합해 이 순서를 보존하세요. 실제 LLM 호출과 메뉴 추천은 확인했습니다.
 자동 배포 성공·차단 실행은 별도로 확인해야 하며 로컬 테스트 결과로 대체하지 않습니다.
+
+이미지 전달에는 PC의 레지스트리 로그인이 필요하지 않습니다. 전달받은 이미지의 revision이
+배포 커밋과 일치하는지 기존 컨테이너 중지 전에 검증합니다.
