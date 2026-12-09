@@ -2,10 +2,11 @@ param(
     [Parameter(Mandatory=$true)][string]$Image,
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$EnvFile,
-    [int]$Port = 8000
+    [int]$Port = 8000,
+    [switch]$UseLoadedImage
 )
 $ErrorActionPreference = 'Stop'
-if ($Image -notmatch '^ghcr\.io/[a-z0-9._/-]+:[a-f0-9]{40}$' -or
+if ($Image -notmatch '^(ghcr\.io/[a-z0-9._/-]+|hw6-meals):[a-f0-9]{40}$' -or
     $Version -notmatch '^[a-f0-9]{40}$' -or -not $Image.EndsWith(":$Version")) {
     throw 'Expected an immutable image matching the commit SHA.'
 }
@@ -46,7 +47,14 @@ assert d['status']=='ok' and d['version']==os.environ['EXPECTED_VERSION']
 $previous = $false
 $stage = 'untouched'
 try {
-    Invoke-Docker -Arguments @('pull',$Image) | Out-Null
+    if ($UseLoadedImage) {
+        $loaded = ((Invoke-Docker -Arguments @('inspect',$Image)) -join [Environment]::NewLine) | ConvertFrom-Json
+        if ($loaded[0].Config.Labels.'org.opencontainers.image.revision' -ne $Version) {
+            throw 'Loaded image revision does not match the expected commit.'
+        }
+    } else {
+        Invoke-Docker -Arguments @('pull',$Image) | Out-Null
+    }
     Invoke-Docker -Arguments @('volume','create','hw6-meal-data') | Out-Null
     if (Test-Container 'hw6-meals') {
         if (Test-Container 'hw6-meals-previous') { throw 'Recovery container already exists. Inspect it before retrying.' }

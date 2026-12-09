@@ -5,8 +5,8 @@
 
 ## 구조
 - 테스트: GitHub-hosted ubuntu-latest / windows-latest에서 오프라인 pytest.
-- 빌드: 모든 테스트 통과 후 GitHub-hosted runner가 GHCR에 SHA 태그 이미지를 업로드.
-- 배포: main push에서만 이 PC의 hw6-deploy 라벨 runner가 이미지 pull 및 컨테이너 교체.
+- 빌드: 모든 테스트 통과 후 GitHub-hosted runner가 SHA 태그 이미지를 빌드하고 Actions 아티팩트에 업로드.
+- 배포: main push에서만 이 PC의 hw6-deploy 라벨 runner가 아티팩트 다운로드·docker load 및 컨테이너 교체.
 - 기능 브랜치와 PR에서는 PC 배포 job이 실행되지 않습니다. 외부 PR의 워크플로 변경은 승인 전에 검토해야 합니다.
 - Windows 배포 셸에는 프로세스 한정 RemoteSigned를 적용합니다. 시스템·사용자 실행 정책은 변경하지 않습니다.
 
@@ -39,3 +39,6 @@ Python 직접 실행용 data 폴더와 Docker 볼륨은 별개입니다. 두 앱
 5. 식사·제외 데이터가 유지되는지 확인합니다. 깨진 테스트를 최종 상태로 남기지 않습니다.
 
 scripts/deploy.sh는 Linux SSH 호스트용 대안으로 보존하며 현재 PC 배포에는 사용하지 않습니다.
+
+이미지 전달에는 PC의 레지스트리 로그인이 필요하지 않습니다. 전달받은 이미지의 revision이
+배포 커밋과 일치하는지 기존 컨테이너 중지 전에 검증합니다.

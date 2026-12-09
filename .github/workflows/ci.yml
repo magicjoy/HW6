@@ -39,9 +39,6 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
     outputs:
       image: ${{ steps.image.outputs.tag }}
     steps:
@@ -49,19 +46,21 @@ jobs:
       - name: Immutable image name
         id: image
         shell: bash
-        run: echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-      - uses: docker/login-action@v3
+        run: echo "tag=hw6-meals:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - name: Build immutable Docker image
+        env:
+          IMAGE: ${{ steps.image.outputs.tag }}
+        run: |
+          docker build --build-arg APP_VERSION="$GITHUB_SHA" --tag "$IMAGE" .
+          docker save --output "$RUNNER_TEMP/meal-image.tar" "$IMAGE"
+      - uses: actions/upload-artifact@v7
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.image.outputs.tag }}
-          build-args: APP_VERSION=${{ github.sha }}
+          name: docker-image-${{ github.sha }}
+          path: ${{ runner.temp }}/meal-image.tar
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
 
   deploy:
     needs: [test, build]
@@ -71,21 +70,23 @@ jobs:
     environment: production
     permissions:
       contents: read
-      packages: read
     env:
       IMAGE: ${{ needs.build.outputs.image }}
-      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RUNTIME_ENV_FILE: ${{ vars.RUNTIME_ENV_FILE || 'C:\Users\user\Desktop\HW6\.env' }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Log in to image registry
+      - uses: actions/download-artifact@v8
+        with:
+          name: docker-image-${{ github.sha }}
+          path: ${{ runner.temp }}/hw6-image
+      - name: Load tested image artifact
         shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
         run: |
-          $env:REGISTRY_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
-          if ($LASTEXITCODE -ne 0) { throw 'Registry authentication failed.' }
+          docker load --input "$env:RUNNER_TEMP/hw6-image/meal-image.tar"
+          if ($LASTEXITCODE -ne 0) { throw 'Docker image load failed.' }
       - name: Deploy to this PC and verify version
         shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
         run: |
-          ./scripts/deploy-windows.ps1 -Image $env:IMAGE -Version $env:GITHUB_SHA -EnvFile $env:RUNTIME_ENV_FILE
+          ./scripts/deploy-windows.ps1 -Image $env:IMAGE -Version $env:GITHUB_SHA -EnvFile $env:RUNTIME_ENV_FILE -UseLoadedImage
