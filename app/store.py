@@ -19,6 +19,8 @@ class Store:
                 CREATE TABLE IF NOT EXISTS metrics (
                     owner TEXT NOT NULL, name TEXT NOT NULL, value INTEGER NOT NULL,
                     PRIMARY KEY(owner,name));
+                CREATE TABLE IF NOT EXISTS llm_budget (
+                    bucket INTEGER PRIMARY KEY, used INTEGER NOT NULL);
             """)
 
     @contextmanager
@@ -45,6 +47,20 @@ class Store:
     def delete_meal(self, owner, record_id):
         with self.connect() as db:
             return db.execute("DELETE FROM meals WHERE owner=? AND id=?", (owner, record_id)).rowcount > 0
+
+    def edit_meal(self, owner, record_id, day, slot, menu_id):
+        with self.connect() as db:
+            return db.execute("UPDATE meals SET day=?,slot=?,menu_id=? WHERE owner=? AND id=?",
+                              (day, slot, menu_id, owner, record_id)).rowcount > 0
+
+    def take_llm_slot(self, timestamp, limit):
+        """Global atomic budget; new cookies/restarts cannot reset provider usage."""
+        bucket = int(timestamp // 3600)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM llm_budget WHERE bucket < ?", (bucket - 48,))
+            db.execute("INSERT OR IGNORE INTO llm_budget VALUES(?,0)", (bucket,))
+            return db.execute("UPDATE llm_budget SET used=used+1 WHERE bucket=? AND used<?", (bucket, limit)).rowcount == 1
 
     def excluded(self, owner):
         with self.connect() as db:

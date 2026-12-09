@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const names = {breakfast:"아침", lunch:"점심", dinner:"저녁"};
 const tags = {rice:"밥",noodle:"면",bread:"빵",none:"주식 없음",mixed:"비빔",soup:"국물",raw:"비가열",rolled:"말이",grilled:"구이",stirfried:"볶음",stew:"찌개",fried:"튀김",baked:"오븐",steam:"찜·삶기",beef:"소고기",pork:"돼지고기",chicken:"닭고기",egg:"달걀",tofu:"두부",fish:"생선",seafood:"해물",dairy:"유제품"};
-let state, slot="lunch", refresh=0, busy=false, currentView="recommend";
+let state, slot="lunch", refresh=0, busy=false, currentView="recommend", editingId=null;
 const element=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
 const menu=(id)=>state.catalog.find(m=>m.id===id);
 function button(text,cls,action){const b=element("button",cls,text);b.type="button";b.addEventListener("click",action);return b;}
@@ -27,7 +27,7 @@ async function recommendations(){const cards=$("#cards");empty(cards,"다음 한
   await loadState();
 }
 function fillMenuOptions(selected){const select=$("#record-menu"),query=$("#menu-search").value.trim();select.replaceChildren();for(const m of state.catalog.filter(m=>m.name.includes(query))){const option=element("option","",m.name);option.value=m.id;select.append(option);}if(selected&&[...select.options].some(o=>o.value===selected))select.value=selected;}
-function openRecord(s=slot,record){$("#record-date").value=record?.date||state.selected_date;$("#record-date").max=state.today;$("#record-slot").value=s;$("#menu-search").value="";$("#record-error").textContent="";fillMenuOptions(record?.menu_id);$("#record-dialog").showModal();}
+function openRecord(s=slot,record){editingId=record?.id??null;$("#record-date").value=record?.date||state.selected_date;$("#record-date").max=state.today;$("#record-slot").value=s;$("#menu-search").value="";$("#record-error").textContent="";fillMenuOptions(record?.menu_id);$("#record-dialog").showModal();}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
 document.querySelectorAll("[data-slot]").forEach(b=>b.addEventListener("click",()=>work(async()=>{slot=b.dataset.slot;refresh=0;renderState();await recommendations();})));
 $("#selected-date").addEventListener("change",()=>work(async()=>{refresh=0;await loadState();await recommendations();}));
@@ -36,5 +36,5 @@ $("#excluded-search").addEventListener("input",renderExcluded);
 $("#manual-record").addEventListener("click",()=>openRecord());$("#history-add").addEventListener("click",()=>openRecord());
 $("#close-dialog").addEventListener("click",()=>$("#record-dialog").close());
 $("#menu-search").addEventListener("input",()=>fillMenuOptions());
-$("#record-form").addEventListener("submit",event=>{event.preventDefault();work(async()=>{try{await api("/api/meals","POST",{date:$("#record-date").value,slot:$("#record-slot").value,menu_id:$("#record-menu").value});$("#record-dialog").close();await loadState();await recommendations();notify("먹은 메뉴를 저장했어요.");}catch(error){$("#record-error").textContent=error.message;throw error;}});});
+$("#record-form").addEventListener("submit",event=>{event.preventDefault();work(async()=>{try{await api(editingId===null?"/api/meals":"/api/meals/"+editingId,editingId===null?"POST":"PATCH",{date:$("#record-date").value,slot:$("#record-slot").value,menu_id:$("#record-menu").value});$("#record-dialog").close();await loadState();await recommendations();notify("먹은 메뉴를 저장했어요.");}catch(error){$("#record-error").textContent=error.message;throw error;}});});
 work(async()=>{const hour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Seoul",hour:"numeric",hourCycle:"h23"}).format(new Date()));slot=hour<11?"breakfast":hour<17?"lunch":"dinner";await loadState();await recommendations();});

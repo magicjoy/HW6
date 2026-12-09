@@ -4,6 +4,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 import os
 import secrets
+import sqlite3
+import time
+from threading import BoundedSemaphore
 from zoneinfo import ZoneInfo
 
 from flask import Flask, jsonify, render_template, request, session
@@ -22,7 +25,8 @@ def create_app(config=None):
                       SESSION_COOKIE_NAME="meal_session", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1",
                       PERMANENT_SESSION_LIFETIME=timedelta(days=365),
-                      TODAY=lambda: datetime.now(ZoneInfo("Asia/Seoul")).date(), LLM_ENABLED=True)
+                      TODAY=lambda: datetime.now(ZoneInfo("Asia/Seoul")).date(), LLM_ENABLED=True,
+                      LLM_HOURLY_BUDGET=int(os.getenv("LLM_HOURLY_BUDGET", "30")))
     app.config.update(config or {})
     directory = Path(app.config["DATA_DIR"])
     directory.mkdir(parents=True, exist_ok=True)
@@ -36,11 +40,14 @@ def create_app(config=None):
                 pass
         app.config["SECRET_KEY"] = key_path.read_text(encoding="ascii").strip()
     store = Store(directory)
+    llm_slots = BoundedSemaphore(2)
     app.extensions["store"] = store
 
     def llm_config():
         if not app.config["LLM_ENABLED"]:
             return LLMConfig()
+        if "LLM_CONFIG" in app.config:
+            return app.config["LLM_CONFIG"]
         return LLMConfig(os.getenv("FACTCHAT_API_KEY", ""), os.getenv("LLM_BASE_URL", ""), os.getenv("LLM_MODEL", ""))
 
     @app.before_request
@@ -52,7 +59,7 @@ def create_app(config=None):
             session["csrf"] = secrets.token_urlsafe(24)
             session.permanent = True
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
-            if not secrets.compare_digest(request.headers.get("X-CSRF-Token", ""), session["csrf"]):
+            if not secrets.compare_digest(request.headers.get("X-CSRF-Token", "").encode("utf-8"), session["csrf"].encode("ascii")):
                 return jsonify(error="화면을 새로고침한 뒤 다시 시도해 주세요."), 403
 
     @app.after_request
@@ -130,6 +137,21 @@ def create_app(config=None):
             return jsonify(error="기록을 찾을 수 없어요."), 404
         return jsonify(ok=True)
 
+    @app.patch("/api/meals/<int:record_id>")
+    def edit_meal(record_id):
+        obj = body()
+        day = day_value(obj.get("date"))
+        if day > app.config["TODAY"]():
+            raise ValueError("미래 식사는 기록할 수 없어요.")
+        try:
+            updated = store.edit_meal(session["owner"], record_id, day.isoformat(),
+                                      slot_value(obj.get("slot")), menu_value(obj.get("menu_id")))
+        except sqlite3.IntegrityError:
+            return jsonify(error="옮기려는 날짜·끼니에 이미 기록이 있어요. 해당 기록을 먼저 수정하거나 삭제해 주세요."), 409
+        if not updated:
+            return jsonify(error="기록을 찾을 수 없어요."), 404
+        return jsonify(ok=True)
+
     @app.put("/api/exclusions/<menu_id>")
     def exclusion(menu_id):
         mid = menu_value(menu_id)
@@ -155,7 +177,16 @@ def create_app(config=None):
             pool = pool[offset:] + pool[:offset]
         context = {"date": day.isoformat(), "slot": slot, "previous_meals": [
             BY_ID[r.menu_id].name for r in meals if r.day == day and SLOTS.index(r.slot) < SLOTS.index(slot)]}
-        result = recommend(pool, context, llm_config(), app.config.get("LLM_TRANSPORT"))
+        acquired = llm_slots.acquire(blocking=False)
+        try:
+            conf = llm_config() if acquired else LLMConfig()
+            result = recommend(pool, context, conf, app.config.get("LLM_TRANSPORT"),
+                               budget=lambda: store.take_llm_slot(time.time(), app.config["LLM_HOURLY_BUDGET"]))
+            if not acquired and result["mode"] == "fallback":
+                result["reason"] = "busy"
+        finally:
+            if acquired:
+                llm_slots.release()
         lookup = {r.menu.id: r for r in ranked}
         result["items"] = [dict(item, menu=asdict(lookup[item["menu_id"]].menu),
                                 score=lookup[item["menu_id"]].score, rules=lookup[item["menu_id"]].reasons)
