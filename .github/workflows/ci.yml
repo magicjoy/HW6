@@ -58,6 +58,7 @@ jobs:
           name: docker-image-${{ github.sha }}
           path: ${{ runner.temp }}/meal-image.tar
           compression-level: 0
+          overwrite: true
           retention-days: 7
           if-no-files-found: error
 
