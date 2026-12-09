@@ -18,7 +18,7 @@ def simulate(tmp_path, stage):
     env = dict(os.environ, TEST_LOG=str(log), TEST_ENV_FILE=str(envfile), FAIL_STAGE=stage,
                TEST_DEPLOY_SCRIPT=str(ROOT / "scripts/deploy-windows.ps1"))
     r = subprocess.run([SHELL, "-NoProfile", "-File", str(ROOT / "tests/windows_deploy_harness.ps1")],
-                       capture_output=True, text=True, env=env, timeout=30)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
     return r, log.read_text(encoding="utf-8-sig") if log.exists() else ""
 
 
