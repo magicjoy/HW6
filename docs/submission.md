@@ -8,7 +8,7 @@
 - [x] LLM 응답 검증과 fallback
 - [x] Docker, 테스트 게이트와 자동 배포 설정
 - [x] 서브에이전트 리뷰와 테스트 우선 수정 기록
-- [ ] 실제 LLM 호출 확인
+- [x] 실제 LLM 호출 확인
 - [ ] GitHub 업로드, PR checks 통과, merge commit으로 병합
 - [ ] 원격 자동 배포, 상태·버전 확인, 데이터 유지
 

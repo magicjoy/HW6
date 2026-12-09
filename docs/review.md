@@ -18,3 +18,12 @@
 배포 장애 회귀 테스트는 가짜 Docker CLI를 사용해 실제 셸 스크립트를 실행했습니다.
 실제 원격 SSH 호스트에서의 자동 롤백은 아직 미검증입니다. 별도로 실제 로컬 Docker 이미지
 빌드·실행과 컨테이너 교체 후 데이터 유지를 검증했습니다.
+
+## Windows PC 배포 및 Responses 추가 리뷰
+- PowerShell 5.1에서 Docker inspect 템플릿의 따옴표가 변형되는 문제는 JSON inspect와
+  ConvertFrom-Json으로 수정했습니다. 상대 .env 경로도 Resolve-Path로 확정합니다.
+  e6e299e (RED) → cf6fc62 (GREEN).
+- 배포 워크플로는 Windows 기본 PowerShell을 사용해 별도 pwsh 설치가 필요하지 않습니다.
+- ChatKHU Responses envelope의 실패·미완료·거부·빈 텍스트 처리를 재검토했습니다.
+- 빈 셸 키가 .env 키를 무효화하지 못하는 문제를 재현·수정했습니다.
+  610d2a3 (RED) → 9c821a8 (GREEN).

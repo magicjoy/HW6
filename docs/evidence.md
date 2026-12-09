@@ -31,8 +31,17 @@
 - `/health`: status=ok, version=review-check. 후보에서 먹은/제외 메뉴가 빠지는지 HTTP로 확인.
 - `docker compose config --quiet`, `bash -n scripts/deploy.sh` 통과.
 
-## 아직 실행하지 않은 것
-- 실제 ChatKHU 호출: 사용자의 요청에 따라 Base URL·모델 설정을 나중으로 미룸.
-- GitHub 푸시·PR·Actions: 쓰기 인증 연결 대기. 조회는 가능, push 인증 실패 확인.
-- 원격 호스팅과 SSH 배포: 배포 대상 미선정.
-- 원격 배포 차단/성공 캡처와 원격 롤백 확인.
+## ChatKHU 실제 호출
+- HW1의 `/v1/gateway` + `/responses`, `gpt-5.6-luna`로 짧은 응답 OK 확인.
+- 실제 메뉴 추천도 mode=llm, calls=1, failures=0, discarded=0, fallbacks=0 확인.
+- 비빔밥·닭죽·카레라이스 3개와 한국어 이유가 검증을 통과했습니다.
+- 사용자 파일의 gpt-6.0-luna는 404여서 키를 보존하고 모델만 강의 값으로 수정했습니다.
+- 연결 코드: 4b415b7 (RED) → b691222 (GREEN).
+- 명시적 빈 셸 키가 .env보다 우선하도록 리뷰 수정: 610d2a3 → 9c821a8.
+
+## GitHub 진행
+- 기능 브랜치의 최초 실제 CI 테스트 성공: https://github.com/magicjoy/HW6/actions/runs/48229514809
+- 초안 PR: https://github.com/magicjoy/HW6/pull/1
+- PC Docker 배포를 선택하여 Windows 전용 runner 등록을 사용자 명시적 승인 후 완료했습니다.
+- 이후 Windows 배포·Responses 수정의 전체 테스트는 71개까지 통과했고 빈 키 회귀 테스트도 추가했습니다.
+- 실제 main 자동 배포 및 실패 게이트 시연 결과는 실행 후 추가합니다.

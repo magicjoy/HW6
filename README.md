@@ -54,14 +54,16 @@ docker compose logs --tail 30
 | 환경변수 | 의미 |
 |---|---|
 | `FACTCHAT_API_KEY` | ChatKHU API 키. 코드·로그에 기록하지 마세요. |
-| `LLM_BASE_URL` | ChatKHU가 안내하는 OpenAI 호환 API 기본 주소. `/chat/completions` 앞까지 입력 |
-| `LLM_MODEL` | API에서 사용할 정확한 모델 ID |
+| `LLM_BASE_URL` | 기본 `https://factchat-cloud.mindlogic.ai/v1/gateway`. 앱이 `/responses`를 붙여 호출 |
+| `LLM_MODEL` | 기본 `gpt-5.6-luna`. 실제 호출·메뉴 추천 검증 완료 |
 | `LLM_HOURLY_BUDGET` | 서버 전체 시간당 최대 호출 수. 기본 30, SQLite에 지속 저장 |
 | `COOKIE_SECURE` | HTTPS 배포 시 `1`, 로컬 HTTP는 `0` |
 
-로컬 Python 실행은 셸에 환경변수를 설정한 뒤 다시 시작합니다. `.env`는 자동으로 읽지 않습니다.
-Docker Compose에서는 `.env.example`을 `.env`로 복사하고 값을 채우면 됩니다. 비밀정보가 있는
-`.env`는 Git과 이미지에서 제외됩니다. URL·모델은 임의 예시로 채워 넣지 않았습니다.
+`.env.example`을 프로젝트 루트의 `.env`로 복사하고 `FACTCHAT_API_KEY`만 채운 뒤 다시 시작하면 됩니다.
+로컬 Python도 `.env`의 LLM 연결 설정 3개를 자동으로 읽습니다. 셸 환경변수가 있으면 파일보다
+우선하며, `FACTCHAT_API_KEY`를 빈 문자열로 설정하면 파일에 키가 있어도 AI 호출을 중지합니다.
+기타 런타임 변수는 셸 환경변수나 Compose로 설정합니다. 비밀정보가 있는 `.env`는 Git과
+이미지에서 제외됩니다. 주소·모델은 HW1 자료를 기준으로 설정했습니다.
 
 LLM은 점수 기반 상위 9개 후보 안에서 최대 3개를 선택합니다. 서버가 후보 ID·중복·이유 형식을
 검증하며, 비 JSON 응답은 한 번만 재시도합니다. 호출 실패·잘못된 출력·호출 한도 초과 시
@@ -82,12 +84,13 @@ LLM은 점수 기반 상위 9개 후보 안에서 최대 3개를 선택합니다
 저장소: [magicjoy/HW6](https://github.com/magicjoy/HW6)
 
 기능 브랜치·PR에서 오프라인 테스트를 실행합니다. main에서는 테스트 통과 후
-GHCR에 커밋 SHA 태그로 이미지를 올리고 Linux Docker 호스트에 SSH로 자동 배포합니다.
+GHCR에 커밋 SHA 태그로 이미지를 올립니다. 테스트는 GitHub-hosted Ubuntu·Windows에서 실행하고,
+main의 배포 작업만 Windows PC의 저장소 전용 self-hosted runner에서 실행합니다.
 `test` 실패 시 `build`·`deploy`는 실행되지 않습니다. 배포 상태와 커밋은 `/health`로 확인합니다.
 새 컨테이너의 상태·버전 검증에 실패하면 이전 컨테이너를 다시 시작합니다.
 
-아직 배포 호스트가 준비되지 않았다면 deploy 단계는 설정 누락으로 실패합니다.
-이를 배포 성공으로 간주하지 않습니다. 설정 방법은 [docs/deployment.md](docs/deployment.md)를 참고하세요.
+PC와 Docker Desktop, 배포 runner가 켜져 있어야 자동 배포됩니다. 앱은 PC의
+`http://127.0.0.1:8000`에서 실행합니다. 설정 방법은 [docs/deployment.md](docs/deployment.md)를 참고하세요.
 
 ## 과제 증거와 진행 상태
 - [구현 전 계획](docs/plan.md), [에이전트 규칙](AGENTS.md)
@@ -95,5 +98,5 @@ GHCR에 커밋 SHA 태그로 이미지를 올리고 Linux Docker 호스트에 SS
 - [제출 체크리스트](docs/submission.md)
 
 `test:` 다음 대응 `feat:`/`fix:` 커밋이 오도록 기록했습니다. PR은 **Create a merge commit**으로
-병합해 이 순서를 보존하세요. 실제 LLM 호출, 원격 배포 성공, 배포 차단 화면은 준비가 완료된 뒤
-별도 확인해야 하며 로컬 테스트 결과로 대체하지 않습니다.
+병합해 이 순서를 보존하세요. 실제 LLM 호출과 메뉴 추천은 확인했습니다.
+자동 배포 성공·차단 실행은 별도로 확인해야 하며 로컬 테스트 결과로 대체하지 않습니다.
