@@ -33,8 +33,9 @@ class RankedMenu:
 
 
 def eligible(catalog, excluded, meals, day):
-    """Eligibility contract; implemented in its test-first cycle."""
-    return list(catalog)
+    """Never silently relax the user's exclusions or repeat a same-day meal."""
+    eaten = {m.menu_id for m in meals if m.day == day}
+    return [m for m in catalog if m.id not in excluded and m.id not in eaten]
 
 
 def rank_menus(catalog, excluded, meals, day, slot):
