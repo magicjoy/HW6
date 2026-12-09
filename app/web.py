@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
-from .catalog import MENUS, BY_ID
+from .custom_menus import register_catalog
 from .llm import LLMConfig, recommend
 from .rules import Meal, SLOTS, rank_menus
 from .store import Store
@@ -20,8 +20,9 @@ from .store import Store
 
 def create_app(config=None):
     app = Flask(__name__)
+    app.json.ensure_ascii = False
     app.config.update(DATA_DIR=os.getenv("DATA_DIR", "data"), SECRET_KEY=os.getenv("SECRET_KEY"),
-                      VERSION=os.getenv("APP_VERSION", "dev"), MAX_CONTENT_LENGTH=8192,
+                      VERSION=os.getenv("APP_VERSION", "dev"), MAX_CONTENT_LENGTH=32768,
                       SESSION_COOKIE_NAME="meal_session", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1",
                       PERMANENT_SESSION_LIFETIME=timedelta(days=365),
@@ -50,6 +51,14 @@ def create_app(config=None):
         if "LLM_CONFIG" in app.config:
             return app.config["LLM_CONFIG"]
         return configured_llm
+
+    library = register_catalog(app, store, llm_config, llm_slots)
+
+    def catalog():
+        return library.catalog(session["owner"])
+
+    def lookup():
+        return {m.id: m for m in catalog()}
 
     @app.before_request
     def identity_and_csrf():
@@ -103,7 +112,7 @@ def create_app(config=None):
         return value
 
     def menu_value(value):
-        if not isinstance(value, str) or value not in BY_ID:
+        if not isinstance(value, str) or value not in lookup():
             raise ValueError("목록에 있는 메뉴를 선택해 주세요.")
         return value
 
@@ -119,9 +128,10 @@ def create_app(config=None):
         today = app.config["TODAY"]()
         day = day_value(request.args.get("date", today.isoformat()))
         conf = llm_config()
-        return jsonify(today=today.isoformat(), selected_date=day.isoformat(), catalog=[asdict(m) for m in MENUS],
+        return jsonify(today=today.isoformat(), selected_date=day.isoformat(), catalog=[asdict(m) for m in catalog()],
                        meals=records(day), excluded=store.excluded(session["owner"]), csrf_token=session["csrf"],
-                       llm_configured=bool(conf.api_key and conf.base_url and conf.model), metrics=store.metrics(session["owner"]))
+                       llm_configured=bool(conf.api_key and conf.base_url and conf.model), metrics=store.metrics(session["owner"]),
+                       menu_progress=library.progress(session["owner"]))
 
     @app.post("/api/meals")
     def save_meal():
@@ -171,13 +181,15 @@ def create_app(config=None):
             raise ValueError("다시 추천 값을 확인해 주세요.")
         rows = records(day)
         meals = [Meal(r["menu_id"], date.fromisoformat(r["date"]), r["slot"]) for r in rows]
-        ranked = rank_menus(MENUS, set(store.excluded(session["owner"])), meals, day, slot)
+        menus = catalog()
+        by_id = {m.id: m for m in menus}
+        ranked = rank_menus(menus, set(store.excluded(session["owner"])), meals, day, slot)
         pool = ranked[:9]
         if pool:
             offset = (refresh * 3) % len(pool)
             pool = pool[offset:] + pool[:offset]
         context = {"date": day.isoformat(), "slot": slot, "previous_meals": [
-            BY_ID[r.menu_id].name for r in meals if r.day == day and SLOTS.index(r.slot) < SLOTS.index(slot)]}
+            by_id[r.menu_id].name for r in meals if r.day == day and r.menu_id in by_id and SLOTS.index(r.slot) < SLOTS.index(slot)]}
         acquired = llm_slots.acquire(blocking=False)
         try:
             conf = llm_config() if acquired else LLMConfig()

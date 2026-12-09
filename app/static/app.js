@@ -30,6 +30,7 @@ let state,
   refresh = 0,
   busy = false,
   currentView = "recommend",
+  catalogChanged = false,
   editingId = null;
 const element = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -60,7 +61,12 @@ async function api(path, method = "GET", body) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "요청에 실패했어요.");
+  if (!response.ok) {
+    const error = new Error(result.error || "요청에 실패했어요.");
+    error.status = response.status;
+    error.result = result;
+    throw error;
+  }
   return result;
 }
 async function work(fn) {
@@ -99,9 +105,14 @@ function setView(view) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
-  ["recommend", "history", "excluded"].forEach(
+  ["recommend", "history", "excluded", "catalog"].forEach(
     (v) => ($("#view-" + v).hidden = v !== view),
   );
+  if (view === "recommend" && catalogChanged)
+    work(async () => {
+      await recommendations();
+      catalogChanged = false;
+    });
 }
 async function loadState() {
   const day = $("#selected-date").value;
@@ -183,6 +194,7 @@ function renderState() {
     history.append(row);
   }
   renderExcluded();
+  renderCatalog();
   $("#service-status").textContent = state.llm_configured
     ? "AI 추천을 사용할 수 있어요. 응답 검증에 실패하면 규칙 기반 추천으로 전환해요."
     : "규칙 기반 추천으로 동작 중이에요. AI 설정 없이도 기록과 추천을 사용할 수 있어요.";
@@ -234,6 +246,111 @@ function renderExcluded() {
     list.append(row);
   }
 }
+
+function renderCatalog() {
+  const query = $("#catalog-search").value.trim().toLocaleLowerCase();
+  const custom = state.catalog.filter((m) => m.id.startsWith("custom-"));
+  $("#catalog-count").textContent = `총 ${state.catalog.length}개 · 내가 추가한 메뉴 ${custom.length}개 · 추천 제외 중 ${state.excluded.length}개`;
+  const progress = state.menu_progress;
+  $("#catalog-progress").textContent = progress.cleanup_pending
+    ? "AI 중복 정리가 대기 중이에요. 저장된 메뉴는 그대로 사용할 수 있어요."
+    : `메뉴 ${progress.until_cleanup}개를 더 추가하면 AI가 중복을 한 번 정리해요. 중복 메뉴의 기록과 제외 설정은 대표 메뉴로 이어져요.`;
+  $("#cleanup-menus").hidden = !progress.cleanup_pending;
+  const list = $("#catalog-list");
+  list.replaceChildren();
+  const matches = state.catalog.filter((m) => m.name.toLocaleLowerCase().includes(query));
+  if (!matches.length) {
+    empty(list, "검색 결과가 없어요", "위 입력창에서 원하는 메뉴를 직접 추가해 보세요.");
+    return;
+  }
+  for (const m of matches) {
+    const card = element("article", "catalog-card");
+    const info = element("div", "list-content");
+    const heading = element("div", "catalog-card-heading");
+    heading.append(element("h3", "", m.name));
+    if (m.id.startsWith("custom-")) heading.append(element("span", "tag", "내 메뉴"));
+    info.append(heading, element("p", "", m.description));
+    const excluded = state.excluded.includes(m.id);
+    card.append(element("span", "list-emoji", m.emoji), info,
+      button(excluded ? "제외 해제" : "추천에서 제외", "text-button", () => work(async () => {
+        await api("/api/exclusions/" + m.id, "PUT", { excluded: !excluded });
+        await loadState();
+        catalogChanged = true;
+        notify(excluded ? m.name + "을 다시 추천에 포함해요." : m.name + "을 추천에서 제외했어요.");
+      })));
+    if (excluded) card.classList.add("catalog-excluded");
+    list.append(card);
+  }
+}
+
+function describeCleanup(result) {
+  if (result.status === "done") return ` AI 중복 정리 완료: ${result.merged}개 통합.`;
+  if (result.status === "pending") return " AI 중복 정리는 대기 중이에요. 아래에서 다시 시도할 수 있어요.";
+  return "";
+}
+
+$("#catalog-search").addEventListener("input", renderCatalog);
+$("#menu-add-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  work(async () => {
+    $("#menu-add-status").textContent = "AI가 메뉴를 확인하고 있어요. 매 5개째에는 중복도 함께 정리해요.";
+    try {
+      const result = await api("/api/menus", "POST", { name: $("#new-menu-name").value });
+      $("#new-menu-name").value = "";
+      await loadState();
+      catalogChanged = true;
+      notify(result.menu.name + "을 메뉴 목록에 반영했어요." + describeCleanup(result.cleanup));
+    } finally {
+      $("#menu-add-status").textContent = "";
+    }
+  });
+});
+$("#cleanup-menus").addEventListener("click", () => work(async () => {
+  $("#menu-add-status").textContent = "AI가 중복 메뉴를 정리하고 있어요.";
+  try {
+    const result = await api("/api/menus/cleanup", "POST", {});
+    await loadState();
+    catalogChanged = true;
+    notify(result.status === "not_due" ? "현재 정리할 메뉴가 없어요." : describeCleanup(result));
+  } finally {
+    $("#menu-add-status").textContent = "";
+  }
+}));
+$("#import-menus").addEventListener("click", () => $("#menu-import-file").click());
+$("#menu-import-file").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  work(async () => {
+    let added = 0, duplicate = 0, rejected = 0, interrupted = "";
+    try {
+      if (file.size > 32768) throw new Error("32KB 이하의 메뉴 JSON 파일을 선택해 주세요.");
+      let data;
+      try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); }
+      catch { throw new Error("JSON 파일을 읽을 수 없어요. 내보낸 파일인지 확인해 주세요."); }
+      const checked = await api("/api/menus/import-check", "POST", data);
+      if (!checked.names.length) { notify("가져올 추가 메뉴가 없어요."); return; }
+      if (!confirm(`${checked.names.length}개 이름을 확인할까요? 새 메뉴마다 AI를 호출하고 5개 추가마다 중복을 정리해요. 중복과 이전 거절 이름은 호출하지 않아요.`)) return;
+      for (let i = 0; i < checked.names.length; i++) {
+        $("#menu-add-status").textContent = `메뉴 가져오는 중 ${i + 1}/${checked.names.length} · ${checked.names[i]}`;
+        try {
+          await api("/api/menus", "POST", { name: checked.names[i] });
+          added++;
+        } catch (error) {
+          if (error.result?.status === "duplicate") duplicate++;
+          else if (error.result?.status === "rejected") rejected++;
+          else { interrupted = error.message; break; }
+        }
+      }
+      await loadState();
+      if (added) catalogChanged = true;
+      notify(`가져오기 결과: 추가 ${added}개, 기존 중복 ${duplicate}개, 거절 ${rejected}개.` +
+        (interrupted ? ` 중단: ${interrupted} 다시 가져오면 저장된 이름은 건너뛰어요.` : ""), Boolean(interrupted));
+    } finally {
+      $("#menu-add-status").textContent = "";
+      $("#menu-import-file").value = "";
+    }
+  });
+});
 async function recommendations() {
   const cards = $("#cards");
   empty(
