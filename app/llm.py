@@ -18,10 +18,12 @@ class LLMConfig:
 
     @classmethod
     def from_env(cls, env_file):
-        """Shell overrides local .env; loading never mutates the process environment."""
+        """Project .env overrides stale shell settings; containers use env without a file."""
         values = dotenv_values(env_file, encoding="utf-8-sig", interpolate=False)
         def setting(name, default=""):
-            return os.environ[name] if name in os.environ else values.get(name) or default
+            if name in values:
+                return values[name] or ""
+            return os.environ.get(name, default)
         return cls(setting("FACTCHAT_API_KEY"), setting("LLM_BASE_URL", DEFAULT_BASE_URL),
                    setting("LLM_MODEL", DEFAULT_MODEL))
 

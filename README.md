@@ -60,8 +60,9 @@ docker compose logs --tail 30
 | `COOKIE_SECURE` | HTTPS 배포 시 `1`, 로컬 HTTP는 `0` |
 
 `.env.example`을 프로젝트 루트의 `.env`로 복사하고 `FACTCHAT_API_KEY`만 채운 뒤 다시 시작하면 됩니다.
-로컬 Python도 `.env`의 LLM 연결 설정 3개를 자동으로 읽습니다. 셸 환경변수가 있으면 파일보다
-우선하며, `FACTCHAT_API_KEY`를 빈 문자열로 설정하면 파일에 키가 있어도 AI 호출을 중지합니다.
+로컬 Python과 Docker Compose는 `.env`의 LLM 연결 설정을 사용하며, 파일의 값이 이전 셸 환경변수보다
+우선합니다. `.env`의 `FACTCHAT_API_KEY`를 비우면 AI 호출을 중지합니다. 키는 따옴표 없이 입력하세요.
+`.env`가 없는 컨테이너에서는 주입된 환경변수를 사용합니다. 키 변경 후 앱 또는 컨테이너를 재생성해야 합니다.
 기타 런타임 변수는 셸 환경변수나 Compose로 설정합니다. 비밀정보가 있는 `.env`는 Git과
 이미지에서 제외됩니다. 주소·모델은 HW1 자료를 기준으로 설정했습니다.
 

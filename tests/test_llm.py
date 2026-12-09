@@ -191,8 +191,23 @@ def test_dotenv_key_is_used_in_actual_authorization_header(tmp_path, monkeypatch
     assert calls[0][0].get_header("Authorization") == "Bearer fake-new-key"
 
 
-def test_compose_does_not_interpolate_key_from_stale_shell():
+def test_compose_does_not_interpolate_key_from_stale_shell(tmp_path, monkeypatch):
+    import os
+    import shutil
+    import subprocess
     from pathlib import Path
-    compose = (Path(__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
-    assert "env_file:" in compose
-    assert "FACTCHAT_API_KEY: ${" not in compose
+    docker = shutil.which("docker")
+    if not docker:
+        pytest.skip("Docker CLI is required to resolve Compose configuration")
+    if subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+        pytest.skip("Docker Compose plugin is required to resolve configuration")
+    source = Path(__file__).resolve().parents[1] / "compose.yaml"
+    shutil.copyfile(source, tmp_path / "compose.yaml")
+    (tmp_path / ".env").write_text("FACTCHAT_API_KEY=fake-new-file-key\nLLM_MODEL=file-model\n", encoding="utf-8")
+    monkeypatch.setenv("FACTCHAT_API_KEY", "fake-old-shell-key")
+    monkeypatch.setenv("LLM_MODEL", "old-shell-model")
+    result = subprocess.run([docker, "compose", "config", "--format", "json"],
+                            cwd=tmp_path, env=dict(os.environ), capture_output=True, text=True, check=True)
+    environment = json.loads(result.stdout)["services"]["web"]["environment"]
+    assert environment["FACTCHAT_API_KEY"] == "fake-new-file-key"
+    assert environment["LLM_MODEL"] == "file-model"

@@ -45,3 +45,18 @@
 - PC Docker 배포를 선택하여 Windows 전용 runner 등록을 사용자 명시적 승인 후 완료했습니다.
 - 이후 Windows 배포·Responses 수정의 전체 테스트는 71개까지 통과했고 빈 키 회귀 테스트도 추가했습니다.
 - 실제 main 자동 배포 및 실패 게이트 시연 결과는 실행 후 추가합니다.
+
+## 배포 게이트 및 API 키 우선순위 수정
+- 정상 main 배포: https://github.com/magicjoy/HW6/actions/runs/48233308584
+- 의도적 테스트 실패: https://github.com/magicjoy/HW6/actions/runs/48234442397
+  - Ubuntu 테스트 failure, Windows 테스트 cancelled, build/deploy skipped 확인.
+  - 시연용 실패 테스트는 a2417e7에서 제거했습니다.
+- 키 값을 출력하지 않고 비교한 결과, 셸 키와 프로젝트 `.env` 키가 달랐습니다.
+  - 기존 로컬 Python은 셸 우선이어서 이전 키가 선택됐고, 실행 중 Docker는 `.env` 키와 일치했습니다.
+  - `.env`의 LLM 설정을 우선하고 빈 파일 키는 호출을 중지하도록 변경했습니다.
+  - Compose도 LLM 설정을 셸 보간 대신 `.env`의 `env_file`로 전달합니다.
+- RED 28a6f4e: 관련 테스트 4 failed, 48 passed 확인 후 수정.
+- 수정 후 전체 오프라인 테스트: 77 passed. 실제 Compose 설정 해석과 Authorization 헤더 검증 포함.
+- 새 `.env` 키를 전송 직전에 대조하는 수동 검증에서 아침·점심·저녁·반복 추천·기록 반영·제외 반영
+  6개 흐름이 모두 mode=llm, reason=ok, failures=0으로 응답했습니다. 이전 키로는 검증 요청을 보내지 않았습니다.
+- 실제 API 검증은 CI와 분리했으며, 키나 실제 응답 원문은 커밋하지 않았습니다.
