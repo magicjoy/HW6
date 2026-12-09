@@ -28,6 +28,7 @@ def create_app(config=None):
                       TODAY=lambda: datetime.now(ZoneInfo("Asia/Seoul")).date(), LLM_ENABLED=True,
                       LLM_HOURLY_BUDGET=int(os.getenv("LLM_HOURLY_BUDGET", "30")))
     app.config.update(config or {})
+    configured_llm = LLMConfig.from_env(app.config.get("ENV_FILE", Path(__file__).resolve().parents[1] / ".env"))
     directory = Path(app.config["DATA_DIR"])
     directory.mkdir(parents=True, exist_ok=True)
     if not app.config["SECRET_KEY"]:
@@ -48,7 +49,7 @@ def create_app(config=None):
             return LLMConfig()
         if "LLM_CONFIG" in app.config:
             return app.config["LLM_CONFIG"]
-        return LLMConfig(os.getenv("FACTCHAT_API_KEY", ""), os.getenv("LLM_BASE_URL", ""), os.getenv("LLM_MODEL", ""))
+        return configured_llm
 
     @app.before_request
     def identity_and_csrf():
