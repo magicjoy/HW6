@@ -1,13 +1,178 @@
-"""Web boundary contract for the next test-first cycle."""
-from flask import Flask, jsonify
+"""HTTP boundary; recommendation generation never records a meal."""
+from dataclasses import asdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+import os
+import secrets
+from zoneinfo import ZoneInfo
+
+from flask import Flask, jsonify, render_template, request, session
+from werkzeug.exceptions import HTTPException
+
+from .catalog import MENUS, BY_ID
+from .llm import LLMConfig, recommend
+from .rules import Meal, SLOTS, rank_menus
+from .store import Store
 
 
 def create_app(config=None):
     app = Flask(__name__)
+    app.config.update(DATA_DIR=os.getenv("DATA_DIR", "data"), SECRET_KEY=os.getenv("SECRET_KEY"),
+                      VERSION=os.getenv("APP_VERSION", "dev"), MAX_CONTENT_LENGTH=8192,
+                      SESSION_COOKIE_NAME="meal_session", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1",
+                      PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+                      TODAY=lambda: datetime.now(ZoneInfo("Asia/Seoul")).date(), LLM_ENABLED=True)
     app.config.update(config or {})
+    directory = Path(app.config["DATA_DIR"])
+    directory.mkdir(parents=True, exist_ok=True)
+    if not app.config["SECRET_KEY"]:
+        key_path = directory / ".session-key"
+        if not key_path.exists():
+            try:
+                with key_path.open("x", encoding="ascii") as f:
+                    f.write(secrets.token_hex(32))
+            except FileExistsError:
+                pass
+        app.config["SECRET_KEY"] = key_path.read_text(encoding="ascii").strip()
+    store = Store(directory)
+    app.extensions["store"] = store
 
-    @app.route("/api/<path:path>", methods=["GET", "POST", "PUT", "DELETE"])
-    def pending(path):
-        return jsonify(error="not_implemented"), 501
+    def llm_config():
+        if not app.config["LLM_ENABLED"]:
+            return LLMConfig()
+        return LLMConfig(os.getenv("FACTCHAT_API_KEY", ""), os.getenv("LLM_BASE_URL", ""), os.getenv("LLM_MODEL", ""))
+
+    @app.before_request
+    def identity_and_csrf():
+        if request.path == "/health" or request.path.startswith("/static/"):
+            return
+        if "owner" not in session:
+            session["owner"] = secrets.token_urlsafe(24)
+            session["csrf"] = secrets.token_urlsafe(24)
+            session.permanent = True
+        if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+            if not secrets.compare_digest(request.headers.get("X-CSRF-Token", ""), session["csrf"]):
+                return jsonify(error="화면을 새로고침한 뒤 다시 시도해 주세요."), 403
+
+    @app.after_request
+    def secure_headers(response):
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        if not request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.errorhandler(ValueError)
+    def invalid(error):
+        return jsonify(error=str(error)), 400
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        return jsonify(error="요청을 처리할 수 없습니다.", status=error.code), error.code
+
+    def body():
+        obj = request.get_json(silent=True)
+        if not isinstance(obj, dict):
+            raise ValueError("올바른 입력값을 보내 주세요.")
+        return obj
+
+    def day_value(value):
+        if not isinstance(value, str):
+            raise ValueError("날짜를 선택해 주세요.")
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("올바른 날짜를 선택해 주세요.") from None
+        if day.isoformat() != value or not 2000 <= day.year <= 2100:
+            raise ValueError("올바른 날짜를 선택해 주세요.")
+        return day
+
+    def slot_value(value):
+        if not isinstance(value, str) or value not in SLOTS:
+            raise ValueError("아침·점심·저녁 중 선택해 주세요.")
+        return value
+
+    def menu_value(value):
+        if not isinstance(value, str) or value not in BY_ID:
+            raise ValueError("목록에 있는 메뉴를 선택해 주세요.")
+        return value
+
+    def records(day):
+        return store.records(session["owner"], (day - timedelta(days=7)).isoformat(), day.isoformat())
+
+    @app.get("/")
+    def index():
+        return render_template("index.html")
+
+    @app.get("/api/state")
+    def state():
+        today = app.config["TODAY"]()
+        day = day_value(request.args.get("date", today.isoformat()))
+        conf = llm_config()
+        return jsonify(today=today.isoformat(), selected_date=day.isoformat(), catalog=[asdict(m) for m in MENUS],
+                       meals=records(day), excluded=store.excluded(session["owner"]), csrf_token=session["csrf"],
+                       llm_configured=bool(conf.api_key and conf.base_url and conf.model), metrics=store.metrics(session["owner"]))
+
+    @app.post("/api/meals")
+    def save_meal():
+        obj = body()
+        day = day_value(obj.get("date"))
+        if day > app.config["TODAY"]():
+            raise ValueError("아직 먹지 않은 미래의 식사는 기록할 수 없어요.")
+        store.save_meal(session["owner"], day.isoformat(), slot_value(obj.get("slot")), menu_value(obj.get("menu_id")))
+        return jsonify(ok=True)
+
+    @app.delete("/api/meals/<int:record_id>")
+    def delete_meal(record_id):
+        if not store.delete_meal(session["owner"], record_id):
+            return jsonify(error="기록을 찾을 수 없어요."), 404
+        return jsonify(ok=True)
+
+    @app.put("/api/exclusions/<menu_id>")
+    def exclusion(menu_id):
+        mid = menu_value(menu_id)
+        value = body().get("excluded")
+        if not isinstance(value, bool):
+            raise ValueError("제외 여부는 true 또는 false여야 합니다.")
+        store.set_excluded(session["owner"], mid, value)
+        return jsonify(ok=True)
+
+    @app.post("/api/recommendations")
+    def recommendations():
+        obj = body()
+        day, slot = day_value(obj.get("date")), slot_value(obj.get("slot"))
+        refresh = obj.get("refresh", 0)
+        if type(refresh) is not int or not 0 <= refresh <= 100000:
+            raise ValueError("다시 추천 값을 확인해 주세요.")
+        rows = records(day)
+        meals = [Meal(r["menu_id"], date.fromisoformat(r["date"]), r["slot"]) for r in rows]
+        ranked = rank_menus(MENUS, set(store.excluded(session["owner"])), meals, day, slot)
+        pool = ranked[:9]
+        if pool:
+            offset = (refresh * 3) % len(pool)
+            pool = pool[offset:] + pool[:offset]
+        context = {"date": day.isoformat(), "slot": slot, "previous_meals": [
+            BY_ID[r.menu_id].name for r in meals if r.day == day and SLOTS.index(r.slot) < SLOTS.index(slot)]}
+        result = recommend(pool, context, llm_config(), app.config.get("LLM_TRANSPORT"))
+        lookup = {r.menu.id: r for r in ranked}
+        result["items"] = [dict(item, menu=asdict(lookup[item["menu_id"]].menu),
+                                score=lookup[item["menu_id"]].score, rules=lookup[item["menu_id"]].reasons)
+                           for item in result["items"]]
+        store.add_metrics(session["owner"], result["metrics"])
+        result["eligible_count"] = len(ranked)
+        return jsonify(result)
+
+    @app.get("/health")
+    def health():
+        try:
+            healthy = store.healthy()
+        except Exception:
+            healthy = False
+        conf = llm_config()
+        return jsonify(status="ok" if healthy else "error", db="ok" if healthy else "error",
+                       llm="configured" if conf.api_key and conf.base_url and conf.model else "fallback",
+                       version=app.config["VERSION"]), 200 if healthy else 503
 
     return app
