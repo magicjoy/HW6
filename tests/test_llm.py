@@ -166,3 +166,11 @@ def test_bad_responses_envelope_falls_back(monkeypatch, response):
     assert result["mode"] == "fallback"
     assert result["metrics"]["calls"] == 1
     assert "fake-test-key" not in json.dumps(result)
+
+
+def test_explicit_empty_shell_key_can_disable_dotenv_key(tmp_path, monkeypatch):
+    envfile=tmp_path/".env"
+    envfile.write_text("FACTCHAT_API_KEY=fake-file-key\n",encoding="utf-8")
+    monkeypatch.setenv("FACTCHAT_API_KEY", "")
+    config=LLMConfig.from_env(envfile)
+    assert config.api_key == ""
