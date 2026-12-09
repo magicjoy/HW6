@@ -43,3 +43,12 @@ def test_windows_success_checks_version_before_removing_backup(tmp_path):
     assert "EXPECTED_VERSION=2222222222222222222222222222222222222222" in log
     assert log.index("exec -e") < log.index("rm hw6-meals-previous")
     assert "Deployed and verified" in r.stdout
+
+
+def test_windows_deploy_overrides_host_env_paths_and_ports(tmp_path):
+    r, log = simulate(tmp_path, "none")
+    assert r.returncode == 0, r.stderr
+    run = next(line for line in log.splitlines() if line.startswith("run "))
+    assert "-e DATA_DIR=/data" in run
+    assert "-e HOST=0.0.0.0" in run
+    assert "-e PORT=8000" in run
