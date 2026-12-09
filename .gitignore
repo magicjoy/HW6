@@ -15,5 +15,6 @@ __pycache__/
 output/
 .coverage
 htmlcov/
+.runner/
 .DS_Store
 Thumbs.db

@@ -64,3 +64,9 @@ After working implementation, three subagents review correctness/security/deploy
 save findings and test-first fixes. Capture blocked pipeline, successful pipeline, actual UI.
 README documents setup; report is 2 pages with rules/tests, fallback and acted-on review.
 Deadline in tutorial: 2026-12-09 23:59:59 Asia/Seoul.
+
+## Deployment decision, 2026-12-09
+User selected their Windows PC's Docker Desktop as the deployment target.
+Keep test/build on GitHub-hosted runners; use a repository-scoped Windows runner
+only for main deployment. Prepare Windows rollback fault tests before implementation.
+The local runtime .env stays outside runner checkouts and is never committed.
