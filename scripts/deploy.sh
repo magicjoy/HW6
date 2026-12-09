@@ -24,23 +24,17 @@ assert obj["status"] == "ok" and obj["version"] == os.environ["EXPECTED_VERSION"
 }
 
 previous=false
-if docker container inspect hw6-meals >/dev/null 2>&1; then
-  # Do not overwrite a leftover recovery container without an operator checking it.
-  if docker container inspect hw6-meals-previous >/dev/null 2>&1; then
-    echo 'Recovery container already exists; inspect it before redeploying'
-    exit 1
-  fi
-  previous_version=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hw6-meals)
-  docker stop --time 20 hw6-meals >/dev/null
-  docker rename hw6-meals hw6-meals-previous
-  previous=true
-fi
+stage=untouched
 
 rollback() {
   trap - ERR INT TERM
-  docker rm -f hw6-meals >/dev/null 2>&1 || true
+  if [[ "$stage" == replacing ]]; then
+    docker rm -f hw6-meals >/dev/null 2>&1 || true
+  fi
   if [[ "$previous" == true ]]; then
-    docker rename hw6-meals-previous hw6-meals
+    if [[ "$stage" == renamed || "$stage" == replacing ]]; then
+      docker rename hw6-meals-previous hw6-meals
+    fi
     docker start hw6-meals >/dev/null
     for _ in {1..15}; do
       if health "$previous_version"; then
@@ -55,7 +49,23 @@ rollback() {
   fi
   exit 1
 }
+# Install recovery before the first mutation, and track which name owns the old app.
 trap rollback ERR INT TERM
+if docker container inspect hw6-meals >/dev/null 2>&1; then
+  if docker container inspect hw6-meals-previous >/dev/null 2>&1; then
+    trap - ERR INT TERM
+    echo 'Recovery container already exists; inspect it before redeploying'
+    exit 1
+  fi
+  previous_version=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hw6-meals)
+  previous=true
+  stage=stopping
+  docker stop --time 20 hw6-meals >/dev/null
+  stage=stopped
+  docker rename hw6-meals hw6-meals-previous
+  stage=renamed
+fi
+stage=replacing
 docker run -d --name hw6-meals --restart unless-stopped --init \
   -p 8000:8000 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m \
   --cap-drop ALL --security-opt no-new-privileges:true \
