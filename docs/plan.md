@@ -30,7 +30,7 @@ Flask application factory; SQLite repository; plain HTML/CSS/JavaScript; Waitres
 9. Generating a recommendation never records a meal. One record per date/meal can be replaced.
 10. Records and exclusions survive an app restart; another browser cannot read/change them.
 
-## Explicit score, v1
+## Explicit score, v1 (current fallback and candidate preselection)
 Start 50. Breakfast suitability +12 / otherwise -10 (breakfast only).
 For each prior meal that day: same staple -12, method -10, main ingredient -8.
 If earlier meals exist and none includes vegetables: vegetable candidate +14.
@@ -40,9 +40,9 @@ Sort by score descending, then stable ID. Refresh can rotate selections among th
 Tags describe representative recipes, not measured nutrients or allergen guarantees.
 
 ## LLM contract
-Server supplies eligible scored candidates only, with an explicit JSON contract.
+Server supplies attributes of eligible candidates and browser-owned meal history, with an explicit JSON contract.
 LLM chooses up to 3 from that pool and writes short reasons. Server keeps trusted menu
-names/tags/scores. Missing key/base URL/model uses deterministic top-ranked fallback.
+names/tags. AI scores now follow the scoring extension below. Missing key/base URL/model uses deterministic top-ranked fallback.
 One retry only for non-JSON output; no unbounded retry. Record calls, failures, rejected
 items and fallbacks. Actual model smoke test is separate from offline test suite.
 FACTCHAT_API_KEY, LLM_BASE_URL and LLM_MODEL are environment settings; endpoint/model
@@ -90,3 +90,15 @@ Persist the distinct previous ID across same-commit reruns; defer deletion when 
 Remove only unused, project-labelled, immutable SHA tags in the deployed image repository.
 Protect stopped/running container references and unrelated tags. Cleanup is best effort, never runs
 on deployment failure, and does not prune build caches or volumes. Work remains local for user push/merge.
+
+## LLM diversity score extension
+User requested AI-evaluated diversity scores instead of normal recommendations always showing the
+fixed baseline 50. Rule scores still preselect nine eligible candidates and provide offline fallback;
+their numbers are not included in the LLM prompt. The model evaluates each selected candidate using
+the target slot, menu attributes, preceding same-day meals and the preceding seven days of history.
+Require an exact integer 0-100 and a bounded Korean explanation. Reject booleans, fractions,
+out-of-range/missing scores and other invalid contracts; mark real fallback scores as rules.
+Return validated AI scores sorted descending without overwriting them in the API. The UI labels AI
+estimates separately from the rule calculation. No nutrition measurement is claimed; legitimate ties
+are allowed. User explicitly authorized this scoring change and GitHub push, overriding the earlier
+local-only boundary for this task.

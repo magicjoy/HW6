@@ -13,7 +13,7 @@ from flask import Flask, g, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 from .custom_menus import register_catalog
-from .llm import LLMConfig, recommend
+from .llm import LLMConfig, menu_attributes, recommend
 from .rules import Meal, SLOTS, rank_menus
 from .store import Store
 
@@ -200,7 +200,11 @@ def create_app(config=None):
             offset = (refresh * 3) % len(pool)
             pool = pool[offset:] + pool[:offset]
         context = {"date": day.isoformat(), "slot": slot, "previous_meals": [
-            by_id[r.menu_id].name for r in meals if r.day == day and r.menu_id in by_id and SLOTS.index(r.slot) < SLOTS.index(slot)]}
+            by_id[r.menu_id].name for r in meals if r.day == day and r.menu_id in by_id and SLOTS.index(r.slot) < SLOTS.index(slot)],
+            "meal_history": [{"date": r.day.isoformat(), "slot": r.slot, "name": by_id[r.menu_id].name,
+                              "attributes": menu_attributes(by_id[r.menu_id])} for r in meals
+                             if r.menu_id in by_id and (r.day < day or
+                                 (r.day == day and SLOTS.index(r.slot) < SLOTS.index(slot)))]}
         acquired = llm_slots.acquire(blocking=False)
         try:
             conf = llm_config() if acquired else LLMConfig()
@@ -212,8 +216,7 @@ def create_app(config=None):
             if acquired:
                 llm_slots.release()
         lookup = {r.menu.id: r for r in ranked}
-        result["items"] = [dict(item, menu=asdict(lookup[item["menu_id"]].menu),
-                                score=lookup[item["menu_id"]].score, rules=lookup[item["menu_id"]].reasons)
+        result["items"] = [dict(item, menu=asdict(lookup[item["menu_id"]].menu))
                            for item in result["items"]]
         store.add_metrics(session["owner"], result["metrics"])
         result["eligible_count"] = len(ranked)

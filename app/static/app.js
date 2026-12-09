@@ -408,12 +408,15 @@ async function recommendations() {
     const details = element("details", "rule-details"),
       ul = element("ul");
     item.rules.forEach((r) => ul.append(element("li", "", r)));
-    details.append(element("summary", "", "점수 계산 보기"), ul);
+    const aiScore = item.score_source === "llm";
+    details.append(element("summary", "", aiScore ? "AI 점수 평가 이유 보기" : "규칙 점수 계산 보기"), ul);
     content.append(
       element("h3", "", m.name),
       pills,
       element("p", "menu-reason", item.reason),
-      element("p", "score-line", `다양성 점수 ${item.score} · 기본 50점 기준`),
+      element("p", "score-line", aiScore
+        ? `AI 다양성 점수 ${item.score}/100 · 식사 이력·메뉴 속성 평가`
+        : `규칙 기반 대체 점수 ${item.score} · 기본 50점 기준`),
       details,
       button("✓ 먹었어요", "button dark full", () =>
         work(async () => {
