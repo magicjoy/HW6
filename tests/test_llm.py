@@ -109,3 +109,60 @@ def test_exhausted_global_budget_never_calls_transport():
     assert result["reason"] == "budget_exhausted"
     assert result["metrics"]["calls"] == 0
     assert fake.calls == []
+
+
+def gateway(monkeypatch, response):
+    from app import llm
+    calls = []
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def read(self, size): return json.dumps(response).encode()[:size]
+    class Opener:
+        def open(self, req, timeout):
+            calls.append((req, timeout))
+            return Reply()
+    monkeypatch.setattr(llm.request, "build_opener", lambda *args: Opener())
+    return calls
+
+
+def completed(text):
+    return {"status":"completed", "output":[
+        {"type":"reasoning", "summary":[]},
+        {"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":text}]}]}
+
+
+def test_chatkhu_uses_responses_endpoint_and_payload(monkeypatch):
+    calls = gateway(monkeypatch, completed(valid()))
+    result = recommend(CANDIDATES, {}, CONFIG)
+    req, timeout = calls[0]
+    assert req.full_url == "https://example.invalid/v1/responses"
+    payload = json.loads(req.data)
+    assert "input" in payload and "messages" not in payload
+    assert payload["reasoning"] == {"effort":"low"}
+    assert payload["store"] is False
+    assert "temperature" not in payload
+    assert req.get_header("Authorization") == "Bearer fake-test-key"
+    assert result["mode"] == "llm"
+
+
+def test_responses_combines_output_text_parts_and_ignores_reasoning(monkeypatch):
+    text = valid()
+    response = completed(text[:30])
+    response["output"][1]["content"].append({"type":"output_text","text":text[30:]})
+    gateway(monkeypatch, response)
+    assert recommend(CANDIDATES, {}, CONFIG)["mode"] == "llm"
+
+
+@pytest.mark.parametrize("response", [
+    {"status":"incomplete","output":completed(valid())["output"]},
+    {"status":"failed","error":{"message":"fake-test-key"},"output":[]},
+    {"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"no"}]}]},
+    {"status":"completed","output":None},
+])
+def test_bad_responses_envelope_falls_back(monkeypatch, response):
+    gateway(monkeypatch, response)
+    result = recommend(CANDIDATES, {}, CONFIG)
+    assert result["mode"] == "fallback"
+    assert result["metrics"]["calls"] == 1
+    assert "fake-test-key" not in json.dumps(result)

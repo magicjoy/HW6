@@ -169,7 +169,7 @@ def test_global_llm_budget_survives_restart_and_new_browser(app):
     calls = []
     def fake(config, payload, timeout):
         calls.append(1)
-        prompt = json.loads(payload["messages"][1]["content"])
+        prompt = json.loads(payload["input"][1]["content"])
         return json.dumps({"recommendations": [{"menu_id": c["menu_id"], "reason": "다른 조합"} for c in prompt["candidates"][:3]]})
     app.config.update(LLM_ENABLED=True, LLM_HOURLY_BUDGET=1, LLM_TRANSPORT=fake,
                       LLM_CONFIG=__import__("app.llm", fromlist=["LLMConfig"]).LLMConfig("fake", "https://example.invalid/v1", "model"))
@@ -180,3 +180,45 @@ def test_global_llm_budget_survives_restart_and_new_browser(app):
     assert result.status_code == 200 and result.json["mode"] == "fallback"
     assert result.json["reason"] == "budget_exhausted"
     assert len(calls) == 1
+
+
+def test_local_dotenv_enables_llm_without_exporting_environment(tmp_path, monkeypatch):
+    import json
+    for key in ("FACTCHAT_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    envfile = tmp_path / ".env"
+    envfile.write_text('FACTCHAT_API_KEY=fake-from-file\nLLM_MODEL=file-model\n', encoding="utf-8")
+    seen = []
+    def fake(config, payload, timeout):
+        seen.append(config)
+        prompt = json.loads(payload["input"][1]["content"])
+        return json.dumps({"recommendations":[{"menu_id":c["menu_id"],"reason":"다른 조합"} for c in prompt["candidates"][:3]]})
+    app = create_app({"TESTING":True,"DATA_DIR":str(tmp_path/"db"),"ENV_FILE":str(envfile),
+                      "SECRET_KEY":"test-only", "LLM_TRANSPORT":fake})
+    c = app.test_client()
+    assert state(c)["llm_configured"] is True
+    r = mutate(c,"POST","/api/recommendations",{"date":DAY,"slot":"lunch"})
+    assert r.json["mode"] == "llm"
+    assert seen[0].api_key == "fake-from-file"
+    assert seen[0].base_url == "https://factchat-cloud.mindlogic.ai/v1/gateway"
+    assert seen[0].model == "file-model"
+    import os
+    assert os.getenv("FACTCHAT_API_KEY") is None
+
+
+def test_shell_settings_override_dotenv_and_key_never_reaches_browser(tmp_path, monkeypatch):
+    monkeypatch.setenv("FACTCHAT_API_KEY", "fake-shell-key")
+    monkeypatch.setenv("LLM_MODEL", "shell-model")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    envfile=tmp_path/".env"
+    envfile.write_text("FACTCHAT_API_KEY=fake-file-key\nLLM_MODEL=file-model\n",encoding="utf-8")
+    seen=[]
+    def fake(config,payload,timeout):
+        seen.append(config)
+        raise TimeoutError("fake-shell-key")
+    app=create_app({"TESTING":True,"DATA_DIR":str(tmp_path/"db"),"ENV_FILE":str(envfile),
+                    "SECRET_KEY":"test-only", "LLM_TRANSPORT":fake})
+    c=app.test_client()
+    r=mutate(c,"POST","/api/recommendations",{"date":DAY,"slot":"lunch"})
+    assert seen[0].api_key=="fake-shell-key" and seen[0].model=="shell-model"
+    assert "fake-shell-key" not in r.get_data(as_text=True)
