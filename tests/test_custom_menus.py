@@ -279,3 +279,92 @@ def test_merge_plan_is_atomic_if_later_entry_invalid(setup):
         assert add(c, name).status_code == 201
     assert mid in [m["id"] for m in custom(c)]
     assert c.get("/api/menus").json["cleanup_pending"] is True
+
+
+@pytest.mark.parametrize("mutation", ["save_meal", "edit_meal", "set_excluded"])
+def test_cleanup_cannot_delete_id_between_validation_and_write(setup, monkeypatch, mutation):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    app, model = setup
+    c = app.test_client()
+    mid = add(c, "새우 볶음밥").json["menu"]["id"]
+    for name in ["떡국", "떡볶이", "냉면"]:
+        add(c, name)
+    send(c, "/api/meals", {"date": "2026-12-09", "slot": "breakfast", "menu_id": mid})
+    s = c.get("/api/state").json
+    record_id = s["meals"][0]["id"]
+    cookie = c.get_cookie("meal_session").value
+    entered, resume = Event(), Event()
+    store = app.extensions["store"]
+    original = getattr(store, mutation)
+    def paused(*args, **kwargs):
+        entered.set()
+        assert resume.wait(5)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(store, mutation, paused)
+    def mutate():
+        client = app.test_client()
+        client.set_cookie("meal_session", cookie)
+        headers = {"X-CSRF-Token": s["csrf_token"]}
+        if mutation == "set_excluded":
+            return client.put("/api/exclusions/" + mid, json={"excluded": True}, headers=headers)
+        data = {"date": "2026-12-09", "slot": "breakfast", "menu_id": mid}
+        return client.open("/api/meals" if mutation == "save_meal" else f"/api/meals/{record_id}",
+                           method="POST" if mutation == "save_meal" else "PATCH", json=data, headers=headers)
+    model.plan = [{"source_id": mid, "target_id": "omelet"}]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(mutate)
+        try:
+            assert entered.wait(5)
+            blocked = c.post("/api/menus", json={"name": "라면"}, headers={"X-CSRF-Token": s["csrf_token"]})
+        finally:
+            resume.set()
+        assert future.result().status_code == 200
+    assert blocked.status_code == 409
+    assert add(c, "라면").status_code == 201
+    result = c.get("/api/state").json
+    assert all(r["menu_id"] in {m["id"] for m in result["catalog"]} for r in result["meals"])
+    assert result["meals"][0]["menu_id"] == "omelet"
+    assert all(mid in {m["id"] for m in result["catalog"]} for mid in result["excluded"])
+
+
+def test_state_snapshot_waits_for_same_browser_cleanup(setup):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    app, model = setup
+    c = app.test_client()
+    for name in ["새우 볶음밥", "떡국", "떡볶이", "냉면"]:
+        add(c, name)
+    s = c.get("/api/state").json
+    cookie = c.get_cookie("meal_session").value
+    entered, resume = Event(), Event()
+    def transport(config, payload, timeout):
+        if json.loads(payload["input"][1]["content"])["task"] == "merge_duplicates":
+            entered.set()
+            assert resume.wait(5)
+        return model(config, payload, timeout)
+    app.config["LLM_TRANSPORT"] = transport
+    def fifth():
+        client = app.test_client()
+        client.set_cookie("meal_session", cookie)
+        return client.post("/api/menus", json={"name": "라면"}, headers={"X-CSRF-Token": s["csrf_token"]})
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(fifth)
+        try:
+            assert entered.wait(5)
+            status = c.get("/api/state").status_code
+            catalog_status = c.get("/api/menus").status_code
+        finally:
+            resume.set()
+        assert future.result().status_code == 201
+    assert status == catalog_status == 409
+    assert c.get("/api/state").status_code == 200
+
+
+def test_local_preview_cookie_name_can_be_separated_from_docker(tmp_path, monkeypatch):
+    monkeypatch.setenv("SESSION_COOKIE_NAME", "meal_preview_session")
+    app = create_app({"TESTING": True, "DATA_DIR": str(tmp_path), "SECRET_KEY": "preview-only", "LLM_ENABLED": False})
+    c = app.test_client()
+    assert c.get("/api/state").status_code == 200
+    assert c.get_cookie("meal_preview_session") is not None
+    assert c.get_cookie("meal_session") is None
