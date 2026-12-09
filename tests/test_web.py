@@ -206,7 +206,7 @@ def test_local_dotenv_enables_llm_without_exporting_environment(tmp_path, monkey
     assert os.getenv("FACTCHAT_API_KEY") is None
 
 
-def test_shell_settings_override_dotenv_and_key_never_reaches_browser(tmp_path, monkeypatch):
+def test_dotenv_settings_override_stale_shell_and_key_never_reaches_browser(tmp_path, monkeypatch):
     monkeypatch.setenv("FACTCHAT_API_KEY", "fake-shell-key")
     monkeypatch.setenv("LLM_MODEL", "shell-model")
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
@@ -220,5 +220,6 @@ def test_shell_settings_override_dotenv_and_key_never_reaches_browser(tmp_path, 
                     "SECRET_KEY":"test-only", "LLM_TRANSPORT":fake})
     c=app.test_client()
     r=mutate(c,"POST","/api/recommendations",{"date":DAY,"slot":"lunch"})
-    assert seen[0].api_key=="fake-shell-key" and seen[0].model=="shell-model"
+    assert seen[0].api_key=="fake-file-key" and seen[0].model=="file-model"
     assert "fake-shell-key" not in r.get_data(as_text=True)
+    assert "fake-file-key" not in r.get_data(as_text=True)

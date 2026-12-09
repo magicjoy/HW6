@@ -168,9 +168,31 @@ def test_bad_responses_envelope_falls_back(monkeypatch, response):
     assert "fake-test-key" not in json.dumps(result)
 
 
-def test_explicit_empty_shell_key_can_disable_dotenv_key(tmp_path, monkeypatch):
+def test_empty_dotenv_key_disables_stale_shell_key(tmp_path, monkeypatch):
     envfile=tmp_path/".env"
-    envfile.write_text("FACTCHAT_API_KEY=fake-file-key\n",encoding="utf-8")
-    monkeypatch.setenv("FACTCHAT_API_KEY", "")
+    envfile.write_text("FACTCHAT_API_KEY=\n",encoding="utf-8")
+    monkeypatch.setenv("FACTCHAT_API_KEY", "fake-stale-key")
     config=LLMConfig.from_env(envfile)
     assert config.api_key == ""
+
+
+def test_missing_dotenv_uses_container_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("FACTCHAT_API_KEY", "fake-container-key")
+    assert LLMConfig.from_env(tmp_path / "missing.env").api_key == "fake-container-key"
+
+
+def test_dotenv_key_is_used_in_actual_authorization_header(tmp_path, monkeypatch):
+    envfile = tmp_path / ".env"
+    envfile.write_text("FACTCHAT_API_KEY=fake-new-key\n", encoding="utf-8")
+    monkeypatch.setenv("FACTCHAT_API_KEY", "fake-old-key")
+    calls = gateway(monkeypatch, completed(valid()))
+    result = recommend(CANDIDATES, {}, LLMConfig.from_env(envfile))
+    assert result["mode"] == "llm"
+    assert calls[0][0].get_header("Authorization") == "Bearer fake-new-key"
+
+
+def test_compose_does_not_interpolate_key_from_stale_shell():
+    from pathlib import Path
+    compose = (Path(__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
+    assert "env_file:" in compose
+    assert "FACTCHAT_API_KEY: ${" not in compose
