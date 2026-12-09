@@ -9,7 +9,8 @@ function global:docker {
         $exists = if ($args[2] -eq 'hw6-meals') { $global:Current } else { $global:Backup }
         if (-not $exists) { $global:LASTEXITCODE = 1 }
     } elseif ($args[0] -eq 'inspect') {
-        '1111111111111111111111111111111111111111'
+        if ($args -contains '--format') { '1111111111111111111111111111111111111111' }
+        else { '{"Config":{"Labels":{"org.opencontainers.image.revision":"1111111111111111111111111111111111111111"}}}' }
     } elseif ($args[0] -eq 'rename' -and $args[1] -eq 'hw6-meals') {
         if ($env:FAIL_STAGE -eq 'rename') { $global:LASTEXITCODE = 1; return }
         $global:Current = $false; $global:Backup = $true

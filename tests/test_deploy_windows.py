@@ -11,14 +11,14 @@ SHELL = shutil.which("pwsh") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(os.name != "nt" or not SHELL, reason="Windows PowerShell required")
 
 
-def simulate(tmp_path, stage):
+def simulate(tmp_path, stage, relative=False):
     log = tmp_path / "docker.log"
     envfile = tmp_path / ".env"
     envfile.write_text("", encoding="utf-8")
-    env = dict(os.environ, TEST_LOG=str(log), TEST_ENV_FILE=str(envfile), FAIL_STAGE=stage,
+    env = dict(os.environ, TEST_LOG=str(log), TEST_ENV_FILE=envfile.name if relative else str(envfile), FAIL_STAGE=stage,
                TEST_DEPLOY_SCRIPT=str(ROOT / "scripts/deploy-windows.ps1"))
     r = subprocess.run([SHELL, "-NoProfile", "-File", str(ROOT / "tests/windows_deploy_harness.ps1")],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=tmp_path, timeout=30)
     return r, log.read_text(encoding="utf-8-sig") if log.exists() else ""
 
 
@@ -52,3 +52,16 @@ def test_windows_deploy_overrides_host_env_paths_and_ports(tmp_path):
     assert "-e DATA_DIR=/data" in run
     assert "-e HOST=0.0.0.0" in run
     assert "-e PORT=8000" in run
+
+
+def test_windows_inspect_avoids_native_quoting_sensitive_templates(tmp_path):
+    r, log = simulate(tmp_path, "none")
+    assert r.returncode == 0, r.stderr
+    assert "inspect --format" not in log
+    assert "inspect hw6-meals" in log
+
+
+def test_windows_supports_relative_env_file(tmp_path):
+    r, log = simulate(tmp_path, "none", relative=True)
+    assert r.returncode == 0, r.stderr
+    assert "run -d" in log
