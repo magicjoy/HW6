@@ -128,3 +128,55 @@ def test_refresh_can_show_different_candidates(app):
     a = mutate(c, "POST", "/api/recommendations", dict(payload, refresh=0)).json
     b = mutate(c, "POST", "/api/recommendations", dict(payload, refresh=1)).json
     assert [i["menu_id"] for i in a["items"]] != [i["menu_id"] for i in b["items"]]
+
+
+def test_non_ascii_csrf_is_403_not_server_error(app):
+    c = app.test_client()
+    state(c)
+    r = c.post("/api/meals", json={}, headers={"X-CSRF-Token": "é"})
+    assert r.status_code == 403
+
+
+def test_edit_moves_record_by_identity_without_leaving_old_copy(app):
+    c = app.test_client()
+    assert meal(c).status_code == 200
+    rid = state(c)["meals"][0]["id"]
+    r = mutate(c, "PATCH", f"/api/meals/{rid}", {"date": DAY, "slot": "lunch", "menu_id": "salad"})
+    assert r.status_code == 200
+    rows = state(c)["meals"]
+    assert len(rows) == 1 and rows[0]["slot"] == "lunch" and rows[0]["id"] == rid
+
+
+def test_edit_conflict_does_not_overwrite_or_delete_either_record(app):
+    c = app.test_client()
+    assert meal(c).status_code == 200
+    assert meal(c, "salad", "lunch").status_code == 200
+    rid = next(r["id"] for r in state(c)["meals"] if r["slot"] == "breakfast")
+    r = mutate(c, "PATCH", f"/api/meals/{rid}", {"date": DAY, "slot": "lunch", "menu_id": "kimbap"})
+    assert r.status_code == 409
+    assert {r["menu_id"] for r in state(c)["meals"]} == {"bibimbap", "salad"}
+
+
+def test_other_browser_cannot_edit_record(app):
+    a, b = app.test_client(), app.test_client()
+    assert meal(a).status_code == 200
+    rid = state(a)["meals"][0]["id"]
+    assert mutate(b, "PATCH", f"/api/meals/{rid}", {"date": DAY, "slot": "lunch", "menu_id": "salad"}).status_code == 404
+
+
+def test_global_llm_budget_survives_restart_and_new_browser(app):
+    import json
+    calls = []
+    def fake(config, payload, timeout):
+        calls.append(1)
+        prompt = json.loads(payload["messages"][1]["content"])
+        return json.dumps({"recommendations": [{"menu_id": c["menu_id"], "reason": "다른 조합"} for c in prompt["candidates"][:3]]})
+    app.config.update(LLM_ENABLED=True, LLM_HOURLY_BUDGET=1, LLM_TRANSPORT=fake,
+                      LLM_CONFIG=__import__("app.llm", fromlist=["LLMConfig"]).LLMConfig("fake", "https://example.invalid/v1", "model"))
+    a = app.test_client()
+    assert mutate(a, "POST", "/api/recommendations", {"date": DAY, "slot": "lunch"}).json["mode"] == "llm"
+    b = create_app(dict(app.config)).test_client()
+    result = mutate(b, "POST", "/api/recommendations", {"date": DAY, "slot": "lunch"})
+    assert result.status_code == 200 and result.json["mode"] == "fallback"
+    assert result.json["reason"] == "budget_exhausted"
+    assert len(calls) == 1

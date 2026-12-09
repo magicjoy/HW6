@@ -89,3 +89,23 @@ def test_empty_candidates_does_not_call_llm():
 
 def test_api_key_not_in_config_repr():
     assert "fake-test-key" not in repr(CONFIG)
+
+
+def test_invalid_url_configuration_falls_back():
+    fake = Fake()
+    result = recommend(CANDIDATES, {}, LLMConfig("fake", "https://[invalid", "model"), fake)
+    assert result["mode"] == "fallback"
+    assert fake.calls == []
+
+
+def test_deeply_nested_json_falls_back_without_crash():
+    fake = Fake("[" * 20000 + "]" * 20000)
+    assert recommend(CANDIDATES, {}, CONFIG, fake)["mode"] == "fallback"
+
+
+def test_exhausted_global_budget_never_calls_transport():
+    fake = Fake()
+    result = recommend(CANDIDATES, {}, CONFIG, fake, budget=lambda: False)
+    assert result["reason"] == "budget_exhausted"
+    assert result["metrics"]["calls"] == 0
+    assert fake.calls == []
