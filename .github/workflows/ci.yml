@@ -16,7 +16,10 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -28,6 +31,7 @@ jobs:
       - name: Offline tests (no API key)
         run: python -m pytest -v
       - name: Validate deploy script syntax
+        shell: bash
         run: bash -n scripts/deploy.sh
 
   build:
@@ -61,53 +65,27 @@ jobs:
 
   deploy:
     needs: [test, build]
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, Windows, X64, hw6-deploy]
     timeout-minutes: 15
     environment: production
     permissions:
       contents: read
       packages: read
     env:
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-      SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-      KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
       IMAGE: ${{ needs.build.outputs.image }}
-      FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
-      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
-      LLM_MODEL: ${{ vars.LLM_MODEL }}
-      COOKIE_SECURE: ${{ vars.COOKIE_SECURE || '0' }}
       REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RUNTIME_ENV_FILE: ${{ vars.RUNTIME_ENV_FILE || 'C:\Users\user\Desktop\HW6\.env' }}
     steps:
       - uses: actions/checkout@v6
-      - name: Require deployment configuration
-        shell: bash
+        with:
+          persist-credentials: false
+      - name: Log in to image registry
+        shell: pwsh
         run: |
-          set -euo pipefail
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || { echo 'Set DEPLOY_HOST'; exit 1; }
-          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'Set DEPLOY_USER'; exit 1; }
-          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] || exit 1
-          [[ -n "$SSH_KEY" && -n "$KNOWN_HOSTS" ]] || { echo 'Set SSH key and verified known_hosts'; exit 1; }
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
-          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
-      - name: Transfer runtime configuration and deploy
-        shell: bash
+          $env:REGISTRY_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
+          if ($LASTEXITCODE -ne 0) { throw 'Registry authentication failed.' }
+      - name: Deploy to this PC and verify version
+        shell: pwsh
         run: |
-          set -euo pipefail
-          target="$DEPLOY_USER@$DEPLOY_HOST"
-          ssh_args=(-p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes)
-          for name in FACTCHAT_API_KEY LLM_BASE_URL LLM_MODEL COOKIE_SECURE; do
-            value="${!name}"
-            [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || { echo 'Environment values must be single-line'; exit 1; }
-          done
-          printf '%s' "$REGISTRY_TOKEN" | ssh "${ssh_args[@]}" "$target" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
-          printf '%s\n' "FACTCHAT_API_KEY=$FACTCHAT_API_KEY" "LLM_BASE_URL=$LLM_BASE_URL" "LLM_MODEL=$LLM_MODEL" "COOKIE_SECURE=$COOKIE_SECURE" |
-            ssh "${ssh_args[@]}" "$target" 'umask 077; mkdir -p "$HOME/hw6"; cat > "$HOME/hw6/.env"'
-          scp -P "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes scripts/deploy.sh "$target:hw6/deploy.sh"
-          ssh "${ssh_args[@]}" "$target" "bash hw6/deploy.sh '$IMAGE' '$GITHUB_SHA'"
-      - name: Clear runner SSH key
-        if: always()
-        run: rm -f "$HOME/.ssh/id_ed25519"
+          ./scripts/deploy-windows.ps1 -Image $env:IMAGE -Version $env:GITHUB_SHA -EnvFile $env:RUNTIME_ENV_FILE
