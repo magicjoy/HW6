@@ -11,6 +11,7 @@ if ($Image -notmatch '^ghcr\.io/[a-z0-9._/-]+:[a-f0-9]{40}$' -or
 }
 if ($Port -lt 1024 -or $Port -gt 65535) { throw 'Invalid local port.' }
 if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) { throw 'Runtime .env file is missing.' }
+$EnvFile = (Resolve-Path -LiteralPath $EnvFile).Path
 $lockDir = Join-Path (Split-Path -Parent $EnvFile) 'data'
 [System.IO.Directory]::CreateDirectory($lockDir) | Out-Null
 $lock = [System.IO.File]::Open((Join-Path $lockDir 'deploy.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -49,7 +50,8 @@ try {
     Invoke-Docker -Arguments @('volume','create','hw6-meal-data') | Out-Null
     if (Test-Container 'hw6-meals') {
         if (Test-Container 'hw6-meals-previous') { throw 'Recovery container already exists. Inspect it before retrying.' }
-        $previousVersion = (Invoke-Docker -Arguments @('inspect','--format','{{ index .Config.Labels "org.opencontainers.image.revision" }}','hw6-meals')).Trim()
+        $inspection = ((Invoke-Docker -Arguments @('inspect','hw6-meals')) -join [Environment]::NewLine) | ConvertFrom-Json
+        $previousVersion = $inspection[0].Config.Labels.'org.opencontainers.image.revision'
         $previous = $true
         $stage = 'stopping'
         Invoke-Docker -Arguments @('stop','--time','20','hw6-meals') | Out-Null

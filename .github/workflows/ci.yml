@@ -81,11 +81,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Log in to image registry
-        shell: pwsh
+        shell: powershell
         run: |
           $env:REGISTRY_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
           if ($LASTEXITCODE -ne 0) { throw 'Registry authentication failed.' }
       - name: Deploy to this PC and verify version
-        shell: pwsh
+        shell: powershell
         run: |
           ./scripts/deploy-windows.ps1 -Image $env:IMAGE -Version $env:GITHUB_SHA -EnvFile $env:RUNTIME_ENV_FILE
