@@ -70,3 +70,16 @@ User selected their Windows PC's Docker Desktop as the deployment target.
 Keep test/build on GitHub-hosted runners; use a repository-scoped Windows runner
 only for main deployment. Prepare Windows rollback fault tests before implementation.
 The local runtime .env stays outside runner checkouts and is never committed.
+
+## Browser menu catalog extension, 2026-12-09
+User requested a full catalog view, AI-validated custom menus, and JSON sharing.
+Use the persistent browser identity cookie to scope SQLite menus and rejection caches.
+Names are normalized locally before spending tokens; transport failures are not rejection decisions.
+Every approved menu gets validated classification attributes for existing variety scoring.
+After every five accepted additions, one additional AI request may merge duplicates, including
+custom-to-built-in merges. Validate the entire merge plan before changing anything, preserve meal
+records and exclusions, and retain aliases so duplicate names cannot be re-added for more tokens.
+Failed/budget-limited cleanup remains pending for an explicit retry. No automatic retry loop.
+Export approved custom menu names only. Imports validate the file first, then use the same add
+endpoint sequentially; imported attributes never bypass AI validation. Limit to 100 custom menus.
+Keep all work and TDD commits local; the user will push and merge on GitHub.
