@@ -38,6 +38,7 @@ class CatalogUnavailable(Exception):
 class MenuLibrary:
     def __init__(self, store):
         self.store = store
+        self.locks = [Lock() for _ in range(64)]
         with store.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS custom_menus (
@@ -51,6 +52,11 @@ class MenuLibrary:
                 CREATE TABLE IF NOT EXISTS menu_progress (
                     owner TEXT PRIMARY KEY, total INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0);
             """)
+
+    def owner_lock(self, owner):
+        # Waitress runs one process. Bounded stripes serialize related API snapshots
+        # and mutations without keeping a SQLite transaction open over an AI call.
+        return self.locks[int(sha256(owner.encode()).hexdigest(), 16) % len(self.locks)]
 
     def custom(self, owner):
         with self.store.connect() as db:
@@ -159,12 +165,6 @@ def validated_merges(value, catalog):
 
 def register_catalog(app, store, llm_config, llm_slots):
     library = MenuLibrary(store)
-    # The production Waitress server uses one process. Stripes bound lock memory and
-    # serialize same-browser check/call/save, without holding SQLite transactions over HTTP.
-    locks = [Lock() for _ in range(64)]
-
-    def owner_lock():
-        return locks[int(sha256(session["owner"].encode()).hexdigest(), 16) % len(locks)]
 
     def model(task, data, validate):
         conf = llm_config()
@@ -239,44 +239,32 @@ def register_catalog(app, store, llm_config, llm_slots):
         obj = request.get_json(silent=True)
         name = clean_name(obj.get("name") if isinstance(obj, dict) else None)
         owner, key = session["owner"], name_key(name)
-        lock = owner_lock()
-        if not lock.acquire(blocking=False):
-            return jsonify(error="메뉴를 처리 중이에요. 잠시 후 다시 시도해 주세요."), 409
-        try:
-            existing = library.match(owner, key)
-            if existing:
-                return jsonify(error="이미 있는 메뉴예요: " + existing.name, status="duplicate"), 409
-            if library.rejected(owner, key):
-                return jsonify(error="이전에 식사 메뉴로 인정되지 않은 이름이에요.", status="rejected", cached=True), 422
-            if len(library.custom(owner)) >= LIMIT:
-                raise ValueError("추가 메뉴는 브라우저당 최대 100개까지 보관할 수 있어요.")
-            menu = model("validate_menu", {"name": name}, validated_menu)
-            if menu is None:
-                library.reject(owner, key)
-                return jsonify(error="일반적인 식사 메뉴로 확인되지 않아 추가하지 않았어요.", status="rejected"), 422
-            existing = library.match(owner, name_key(menu.name))
-            if existing:
-                library.alias(owner, key, existing.id)
-                return jsonify(error="이미 있는 메뉴와 같아요: " + existing.name, status="duplicate"), 409
-            library.save(owner, menu, key)
-            progress = library.progress(owner)
-            result = cleanup() if progress["accepted_total"] % 5 == 0 else {
-                "status": "pending" if progress["cleanup_pending"] else "not_due", "merged": 0}
-            # A fifth addition may itself have been merged into a representative menu.
-            saved = library.match(owner, key)
-            return jsonify(status="added", menu=asdict(saved), cleanup=result), 201
-        finally:
-            lock.release()
+        existing = library.match(owner, key)
+        if existing:
+            return jsonify(error="이미 있는 메뉴예요: " + existing.name, status="duplicate"), 409
+        if library.rejected(owner, key):
+            return jsonify(error="이전에 식사 메뉴로 인정되지 않은 이름이에요.", status="rejected", cached=True), 422
+        if len(library.custom(owner)) >= LIMIT:
+            raise ValueError("추가 메뉴는 브라우저당 최대 100개까지 보관할 수 있어요.")
+        menu = model("validate_menu", {"name": name}, validated_menu)
+        if menu is None:
+            library.reject(owner, key)
+            return jsonify(error="일반적인 식사 메뉴로 확인되지 않아 추가하지 않았어요.", status="rejected"), 422
+        existing = library.match(owner, name_key(menu.name))
+        if existing:
+            library.alias(owner, key, existing.id)
+            return jsonify(error="이미 있는 메뉴와 같아요: " + existing.name, status="duplicate"), 409
+        library.save(owner, menu, key)
+        progress = library.progress(owner)
+        result = cleanup() if progress["accepted_total"] % 5 == 0 else {
+            "status": "pending" if progress["cleanup_pending"] else "not_due", "merged": 0}
+        # A fifth addition may itself have been merged into a representative menu.
+        saved = library.match(owner, key)
+        return jsonify(status="added", menu=asdict(saved), cleanup=result), 201
 
     @app.post("/api/menus/cleanup")
     def retry_cleanup():
-        lock = owner_lock()
-        if not lock.acquire(blocking=False):
-            return jsonify(error="메뉴를 처리 중이에요. 잠시 후 다시 시도해 주세요."), 409
-        try:
-            return jsonify(cleanup())
-        finally:
-            lock.release()
+        return jsonify(cleanup())
 
     @app.get("/api/menus/export")
     def export_menus():

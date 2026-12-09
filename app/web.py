@@ -9,7 +9,7 @@ import time
 from threading import BoundedSemaphore
 from zoneinfo import ZoneInfo
 
-from flask import Flask, jsonify, render_template, request, session
+from flask import Flask, g, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 from .custom_menus import register_catalog
@@ -23,7 +23,7 @@ def create_app(config=None):
     app.json.ensure_ascii = False
     app.config.update(DATA_DIR=os.getenv("DATA_DIR", "data"), SECRET_KEY=os.getenv("SECRET_KEY"),
                       VERSION=os.getenv("APP_VERSION", "dev"), MAX_CONTENT_LENGTH=32768,
-                      SESSION_COOKIE_NAME="meal_session", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_NAME=os.getenv("SESSION_COOKIE_NAME", "meal_session"), SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1",
                       PERMANENT_SESSION_LIFETIME=timedelta(days=365),
                       TODAY=lambda: datetime.now(ZoneInfo("Asia/Seoul")).date(), LLM_ENABLED=True,
@@ -71,6 +71,17 @@ def create_app(config=None):
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
             if not secrets.compare_digest(request.headers.get("X-CSRF-Token", "").encode("utf-8"), session["csrf"].encode("ascii")):
                 return jsonify(error="화면을 새로고침한 뒤 다시 시도해 주세요."), 403
+        if request.path.startswith("/api/"):
+            lock = library.owner_lock(session["owner"])
+            if not lock.acquire(blocking=False):
+                return jsonify(error="이 브라우저의 다른 요청을 처리 중이에요. 잠시 후 다시 시도해 주세요."), 409
+            g.catalog_lock = lock
+
+    @app.teardown_request
+    def release_catalog_lock(error):
+        lock = g.pop("catalog_lock", None)
+        if lock is not None:
+            lock.release()
 
     @app.after_request
     def secure_headers(response):
