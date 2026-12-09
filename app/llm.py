@@ -21,7 +21,7 @@ class LLMConfig:
         """Shell overrides local .env; loading never mutates the process environment."""
         values = dotenv_values(env_file, encoding="utf-8-sig", interpolate=False)
         def setting(name, default=""):
-            return os.getenv(name) or values.get(name) or default
+            return os.environ[name] if name in os.environ else values.get(name) or default
         return cls(setting("FACTCHAT_API_KEY"), setting("LLM_BASE_URL", DEFAULT_BASE_URL),
                    setting("LLM_MODEL", DEFAULT_MODEL))
 
