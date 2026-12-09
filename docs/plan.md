@@ -83,3 +83,10 @@ Failed/budget-limited cleanup remains pending for an explicit retry. No automati
 Export approved custom menu names only. Imports validate the file first, then use the same add
 endpoint sequentially; imported attributes never bypass AI validation. Limit to 100 custom menus.
 Keep all work and TDD commits local; the user will push and merge on GitHub.
+
+## Windows deployment image retention
+After verified replacement and backup removal, retain current and previous deployed image IDs.
+Persist the distinct previous ID across same-commit reruns; defer deletion when it cannot be established.
+Remove only unused, project-labelled, immutable SHA tags in the deployed image repository.
+Protect stopped/running container references and unrelated tags. Cleanup is best effort, never runs
+on deployment failure, and does not prune build caches or volumes. Work remains local for user push/merge.

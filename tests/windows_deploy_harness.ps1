@@ -7,11 +7,17 @@ $id3 = 'sha256:' + ('3' * 64)
 $id4 = 'sha256:' + ('4' * 64)
 $id5 = 'sha256:' + ('5' * 64)
 $id6 = 'sha256:' + ('6' * 64)
-$repository = 'ghcr.io/magicjoy/hw6'
+$repository = $env:TEST_IMAGE_REPOSITORY
+if ($env:FAIL_STAGE -eq 'initial') { $global:Current = $false }
 if ($env:FAIL_STAGE -eq 'retention-rerun') {
     $stateDir = Join-Path (Split-Path -Parent $env:TEST_ENV_FILE) 'data'
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
     @{current=$id2;previous=$id1} | ConvertTo-Json | Set-Content (Join-Path $stateDir 'retained-images.json')
+}
+if ($env:FAIL_STAGE -eq 'rerun-corrupt') {
+    $stateDir = Join-Path (Split-Path -Parent $env:TEST_ENV_FILE) 'data'
+    New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+    Set-Content (Join-Path $stateDir 'retained-images.json') '{broken'
 }
 function global:docker {
     $global:LASTEXITCODE = 0
@@ -40,7 +46,7 @@ function global:docker {
         if ($args -contains '--format') { '1111111111111111111111111111111111111111' }
         elseif ($args[1] -ne 'hw6-meals' -and $env:FAIL_STAGE -ne 'bad-image') { '{"Config":{"Labels":{"org.opencontainers.image.revision":"2222222222222222222222222222222222222222"}}}' }
         else {
-            $currentId = if ($global:NewApp -or $env:FAIL_STAGE -eq 'retention-rerun') { $id2 } else { $id1 }
+            $currentId = if ($global:NewApp -or $env:FAIL_STAGE -in @('retention-rerun','rerun-unknown','rerun-corrupt')) { $id2 } else { $id1 }
             @{Image=$currentId;Config=@{Labels=@{'org.opencontainers.image.revision'='1111111111111111111111111111111111111111'}}} | ConvertTo-Json -Depth 4 -Compress
         }
     } elseif ($args[0] -eq 'rename' -and $args[1] -eq 'hw6-meals') {
@@ -65,5 +71,5 @@ function global:docker {
 function global:Start-Sleep {}
 $extra=@{}
 if ($env:USE_LOADED -eq '1') { $extra.UseLoadedImage=$true }
-& $env:TEST_DEPLOY_SCRIPT -Image 'ghcr.io/magicjoy/hw6:2222222222222222222222222222222222222222' `
+& $env:TEST_DEPLOY_SCRIPT -Image "${repository}:2222222222222222222222222222222222222222" `
   -Version '2222222222222222222222222222222222222222' -EnvFile $env:TEST_ENV_FILE -Port 8002 @extra

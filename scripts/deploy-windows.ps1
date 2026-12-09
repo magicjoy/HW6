@@ -44,7 +44,62 @@ assert d['status']=='ok' and d['version']==os.environ['EXPECTED_VERSION']
     } catch { return $false }
 }
 
+function Remove-OldDeploymentImages {
+    param([string]$CurrentId, [string]$PreviousId)
+    # Only remove project-owned immutable tags in the repository being deployed.
+    # Never prune globally, force image deletion, or touch caches/volumes.
+    try {
+        $idPattern = '^sha256:[a-f0-9]{64}$'
+        if ($CurrentId -notmatch $idPattern) { throw 'Current image ID could not be verified.' }
+        $statePath = Join-Path $lockDir 'retained-images.json'
+        if (-not $PreviousId -or $PreviousId -eq $CurrentId) {
+            $PreviousId = ''
+            if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+                $retained = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+                if ($retained.current -eq $CurrentId -and $retained.previous -is [string] -and
+                    $retained.previous -match $idPattern -and $retained.previous -ne $CurrentId) {
+                    $PreviousId = $retained.previous
+                }
+            }
+        }
+        if ($PreviousId -and $PreviousId -notmatch $idPattern) { throw 'Previous image ID could not be verified.' }
+        @{current=$CurrentId;previous=$PreviousId} | ConvertTo-Json |
+            Set-Content -LiteralPath $statePath -Encoding UTF8
+        if (-not $PreviousId) {
+            Write-Output 'Image cleanup deferred until a distinct previous deployment is known.'
+            return
+        }
+        $repository = $Image.Substring(0, $Image.LastIndexOf(':'))
+        $tagPattern = '^' + [regex]::Escape($repository) + ':[a-f0-9]{40}$'
+        $imageIds = @(Invoke-Docker -Arguments @('image','ls','--quiet','--no-trunc','--filter',"reference=${repository}:*") |
+            Sort-Object -Unique)
+        foreach ($imageId in $imageIds) {
+            if ($imageId -eq $CurrentId -or $imageId -eq $PreviousId) { continue }
+            if ($imageId -notmatch $idPattern) { throw 'Unexpected image ID in cleanup inventory.' }
+            $candidate = @(((Invoke-Docker -Arguments @('image','inspect',$imageId)) -join [Environment]::NewLine) | ConvertFrom-Json)[0]
+            if ($candidate.Id -ne $imageId -or
+                $candidate.Config.Labels.'org.opencontainers.image.source' -ne 'https://github.com/magicjoy/HW6') { continue }
+            $tags = @($candidate.RepoTags | Where-Object { $_ -is [string] -and $_ -match $tagPattern })
+            if (-not $tags.Count) { continue }
+            # Includes stopped containers, and protects shared/descendant use too.
+            $users = @(Invoke-Docker -Arguments @('container','ls','--all','--quiet','--filter',"ancestor=$imageId"))
+            if ($users.Count) { continue }
+            foreach ($tag in $tags) {
+                try {
+                    Invoke-Docker -Arguments @('image','rm',$tag) | Out-Null
+                    Write-Output "Removed old deployment tag $tag"
+                } catch {
+                    Write-Warning "Image cleanup skipped $tag; the verified app remains running."
+                }
+            }
+        }
+    } catch {
+        Write-Warning 'Image cleanup could not complete; the verified app remains running.'
+    }
+}
+
 $previous = $false
+$previousImageId = ''
 $stage = 'untouched'
 try {
     if ($UseLoadedImage) {
@@ -60,6 +115,7 @@ try {
         if (Test-Container 'hw6-meals-previous') { throw 'Recovery container already exists. Inspect it before retrying.' }
         $inspection = ((Invoke-Docker -Arguments @('inspect','hw6-meals')) -join [Environment]::NewLine) | ConvertFrom-Json
         $previousVersion = $inspection[0].Config.Labels.'org.opencontainers.image.revision'
+        $previousImageId = $inspection[0].Image
         $previous = $true
         $stage = 'stopping'
         Invoke-Docker -Arguments @('stop','--time','20','hw6-meals') | Out-Null
@@ -82,6 +138,13 @@ try {
     # Once verified, cleanup errors must not tear down the healthy replacement.
     $stage = 'verified'
     if ($previous) { Invoke-Docker -Arguments @('rm','hw6-meals-previous') | Out-Null }
+    # Cleanup is best effort and happens only after the replacement is verified.
+    try {
+        $currentInspection = ((Invoke-Docker -Arguments @('inspect','hw6-meals')) -join [Environment]::NewLine) | ConvertFrom-Json
+        Remove-OldDeploymentImages -CurrentId $currentInspection[0].Image -PreviousId $previousImageId
+    } catch {
+        Write-Warning 'Could not inspect the current image for cleanup; the verified app remains running.'
+    }
     Write-Output "Deployed and verified $Version on http://127.0.0.1:$Port"
 } catch {
     $failure = $_

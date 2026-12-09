@@ -11,13 +11,14 @@ SHELL = shutil.which("pwsh") or shutil.which("powershell")
 pytestmark = pytest.mark.skipif(os.name != "nt" or not SHELL, reason="Windows PowerShell required")
 
 
-def simulate(tmp_path, stage, relative=False, loaded=False):
+def simulate(tmp_path, stage, relative=False, loaded=False, repository="ghcr.io/magicjoy/hw6"):
     log = tmp_path / "docker.log"
     envfile = tmp_path / ".env"
     envfile.write_text("", encoding="utf-8")
     env = dict(os.environ, TEST_LOG=str(log), TEST_ENV_FILE=envfile.name if relative else str(envfile), FAIL_STAGE=stage,
-               TEST_DEPLOY_SCRIPT=str(ROOT / "scripts/deploy-windows.ps1"), USE_LOADED="1" if loaded else "0")
-    r = subprocess.run([SHELL, "-NoProfile", "-File", str(ROOT / "tests/windows_deploy_harness.ps1")],
+               TEST_DEPLOY_SCRIPT=str(ROOT / "scripts/deploy-windows.ps1"), USE_LOADED="1" if loaded else "0",
+               TEST_IMAGE_REPOSITORY=repository)
+    r = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(ROOT / "tests/windows_deploy_harness.ps1")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=tmp_path, timeout=30)
     return r, log.read_text(encoding="utf-8-sig") if log.exists() else ""
 
@@ -115,3 +116,17 @@ def test_image_cleanup_failure_does_not_fail_verified_deployment_or_rollback(tmp
     assert "WARNING" in r.stdout.upper()
     assert "rm -f hw6-meals" not in log
     assert "start hw6-meals" not in log
+
+
+def test_artifact_image_repository_retention_matches_production_workflow(tmp_path):
+    r, log = simulate(tmp_path, "none", loaded=True, repository="hw6-meals")
+    assert r.returncode == 0, r.stderr
+    assert [line for line in log.splitlines() if line.startswith("image rm ")] == ["image rm hw6-meals:"+"3"*40]
+    assert "reference=hw6-meals:*" in log
+
+
+@pytest.mark.parametrize("stage", ["initial", "rerun-unknown", "rerun-corrupt"])
+def test_unknown_previous_version_defers_deletion_instead_of_guessing(tmp_path, stage):
+    r, log = simulate(tmp_path, stage)
+    assert r.returncode == 0, r.stderr
+    assert "image rm " not in log
