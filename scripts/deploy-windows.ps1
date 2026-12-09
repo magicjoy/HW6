@@ -61,6 +61,7 @@ try {
     Invoke-Docker -Arguments @('run','-d','--name','hw6-meals','--restart','unless-stopped','--init',
         '-p',"127.0.0.1:${Port}:8000",'--read-only','--tmpfs','/tmp:rw,noexec,nosuid,size=32m',
         '--cap-drop','ALL','--security-opt','no-new-privileges:true','--env-file',$EnvFile,
+        '-e','DATA_DIR=/data','-e','HOST=0.0.0.0','-e','PORT=8000','-e',"APP_VERSION=$Version",
         '-v','hw6-meal-data:/data',$Image) | Out-Null
     $healthy = $false
     for ($i=0; $i -lt 30; $i++) {
